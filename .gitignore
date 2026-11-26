@@ -1,0 +1,43 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Data (keep structure, ignore content)
+data/documents/*
+!data/documents/.gitkeep
+data/qasper/*
+!data/qasper/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/vector_store/*
+!data/vector_store/.gitkeep
+
+# Experiments
+experiments/results/*
+!experiments/results/.gitkeep
+experiments/logs/*
+!experiments/logs/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model caches
+*.bin
+*.safetensors
