@@ -354,15 +354,17 @@ def test_acwm_pipeline_phase1_contract():
     # initialize_retrieval(List[Chunk]) -> None, no-op, never raises.
     assert pipeline.initialize_retrieval([]) is None
 
-    # run(...) raises NotImplementedError; no fake PipelineResult.
-    with pytest.raises(NotImplementedError):
-        pipeline.run(query="q", chunks_lookup={}, skip_generation=False)
+    # run(...) returns a real PipelineResult (Phase 3); empty corpus -> no answer.
+    result = pipeline.run(query="q", chunks_lookup={}, skip_generation=False)
+    assert isinstance(result, PipelineResult)
+    assert result.answer is None          # empty corpus -> LLM never called
 
     # chunks_lookup is a Mapping; empty mapping OK; skip_generation accepted.
     empty_mapping = {}  # Dict -> Mapping
     assert isinstance(empty_mapping, Mapping)
-    with pytest.raises(NotImplementedError):
-        pipeline.run(query="q", chunks_lookup=empty_mapping, skip_generation=True)
+    result = pipeline.run(query="q", chunks_lookup=empty_mapping, skip_generation=True)
+    assert isinstance(result, PipelineResult)
+    assert result.answer is None          # empty corpus -> LLM never called
 
     sig = inspect.signature(ACWMPipeline.run)
     assert "query" in sig.parameters

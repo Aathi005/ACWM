@@ -1,175 +1,205 @@
 """
-FAISS-based vector retrieval with numpy fallback.
+Semantic retrieval adapter over the Phase-2 ``FAISSVectorStore``.
 
-Builds and persists a flat inner-product index over L2-normalised passage
-embeddings so that nearest-neighbour search returns cosine similarities.
+``VectorRetriever`` owns **no** index logic of its own: every build, add,
+remove, search, similarity and persistence operation is delegated to
+``app.vector_store.faiss_store.FAISSVectorStore`` (``IndexFlatIP`` over
+L2-normalised ``float32`` vectors, so inner product == cosine similarity).
+
+The class therefore acts as the pipeline-facing facade that
+``CandidateRetriever`` and the ACWM stages talk to, returning plain
+``(chunk_id, score)`` tuples instead of ``VectorMatch`` objects.
+
+Persistence layout is the store directory (``<store_path>/faiss.index``,
+``embeddings.npy``, ``metadata.json``); ``store_path`` is a *directory*, not a
+file. The legacy Phase-1 ``index_path`` argument (a ``*.index`` file path) is
+still accepted and mapped to its parent directory.
+
+``metadata_from_chunk`` is re-exported so callers can convert
+``app.ingestion.chunker.Chunk`` objects into ``ChunkMetadata`` without
+importing the vector-store layer directly; ``build_from_chunks`` uses it for
+the whole corpus in one call.
+
+Strict Python 3.9.6: ``Optional``/``Union``/``List``/``Tuple``/``Any`` from
+``typing``; no PEP 604 unions; no lowercase builtin generics.
 """
-from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from app.utils.config import get_settings
+from app.vector_store.base import ChunkMetadata
+from app.vector_store.faiss_store import FAISSVectorStore, metadata_from_chunk
+
 logger = logging.getLogger("acwm.retrieval.vector")
+
+__all__ = ["VectorRetriever", "metadata_from_chunk"]
+
+_DEFAULT_DIMENSION = 384
+
+
+def _resolve_store_dir(
+    index_path: Optional[str], store_path: Optional[Union[str, Path]]
+) -> Path:
+    """Resolve the persistence directory.
+
+    The store directory always wins: if only a legacy ``*.index`` file path is
+    supplied, its parent directory is used. Paths without a suffix are treated
+    as directories.
+    """
+    if store_path is not None:
+        return Path(store_path)
+    if index_path:
+        p = Path(index_path)
+        return p.parent if p.suffix else p
+    return Path(get_settings().resolved_vector_store_path)
+
+
+def _chunk_metadata(chunk: Any) -> ChunkMetadata:
+    """``metadata_from_chunk`` for ``Chunk``-like objects, dict fallback."""
+    if isinstance(chunk, dict):
+        position = chunk.get("position", chunk.get("chunk_index", 0)) or 0
+        page = chunk.get("page_num", chunk.get("page"))
+        return ChunkMetadata(
+            chunk_id=str(chunk.get("chunk_id")),
+            doc_id=chunk.get("doc_id", "") or "",
+            doc_filename=chunk.get("doc_filename", "") or "",
+            chunk_index=int(position),
+            page=None if page is None else int(page),
+            token_count=int(chunk.get("token_count", 0) or 0),
+            section=chunk.get("section", None),
+            text=chunk.get("text", "") or "",
+        )
+    return metadata_from_chunk(chunk)
 
 
 class VectorRetriever:
-    """Semantic nearest-neighbour retrieval over passage embeddings."""
+    """Thin facade over ``FAISSVectorStore`` returning ``(id, score)`` tuples."""
 
     def __init__(
         self,
-        dimension: int = 384,
-        index_path: str = "data/vector_store/faiss.index",
+        dimension: Optional[int] = None,
+        index_path: Optional[str] = None,
+        store_path: Optional[Union[str, Path]] = None,
+        store: Optional[FAISSVectorStore] = None,
     ) -> None:
-        self.dimension = dimension
-        self._index_path = Path(index_path)
-        self._meta_path = self._index_path.with_suffix(".meta.json")
-
-        # Try FAISS; fall back to brute-force numpy
-        self._faiss = None
-        self._index = None
-        try:
-            import faiss  # type: ignore
-            self._faiss = faiss
-            logger.info("FAISS available — using IndexFlatIP (dim=%d)", dimension)
-        except ImportError:
-            logger.warning("FAISS not installed; using numpy brute-force search.")
-
-        # Chunk-id bookkeeping
-        self._chunk_ids: List[str] = []
-        self._id_to_pos: Dict[str, int] = {}
-        # numpy fallback storage
-        self._vectors: Optional[np.ndarray] = None
-
-    # ── Build / add / remove ──────────────────────────────────────
-
-    def build_index(self, embeddings: np.ndarray, chunk_ids: List[str]) -> None:
-        """Build a fresh index from scratch."""
-        embeddings = self._normalise(embeddings)
-        self._chunk_ids = list(chunk_ids)
-        self._id_to_pos = {cid: i for i, cid in enumerate(self._chunk_ids)}
-
-        if self._faiss is not None:
-            self._index = self._faiss.IndexFlatIP(self.dimension)
-            self._index.add(embeddings)
-        else:
-            self._vectors = embeddings.copy()
-
-        logger.info("Index built with %d vectors.", len(chunk_ids))
-
-    def add_vectors(self, embeddings: np.ndarray, chunk_ids: List[str]) -> None:
-        """Add vectors to an existing index."""
-        embeddings = self._normalise(embeddings)
-        start = len(self._chunk_ids)
-        self._chunk_ids.extend(chunk_ids)
-        for i, cid in enumerate(chunk_ids):
-            self._id_to_pos[cid] = start + i
-
-        if self._faiss is not None and self._index is not None:
-            self._index.add(embeddings)
-        else:
-            if self._vectors is None:
-                self._vectors = embeddings.copy()
-            else:
-                self._vectors = np.vstack([self._vectors, embeddings])
-
-    def remove_vectors(self, chunk_ids: List[str]) -> None:
-        """Remove vectors by chunk_id (requires a full rebuild)."""
-        ids_to_remove = set(chunk_ids)
-        keep_mask = [cid not in ids_to_remove for cid in self._chunk_ids]
-
-        if self._faiss is not None and self._index is not None:
-            all_vecs = self._faiss.rev_swig_ptr(
-                self._index.get_xb(), self._index.ntotal * self.dimension
-            ).reshape(-1, self.dimension).copy()
-            kept_vecs = all_vecs[keep_mask]
-            kept_ids = [cid for cid, k in zip(self._chunk_ids, keep_mask) if k]
-            self.build_index(kept_vecs, kept_ids)
-        else:
-            if self._vectors is not None:
-                kept_vecs = self._vectors[keep_mask]
-                kept_ids = [cid for cid, k in zip(self._chunk_ids, keep_mask) if k]
-                self._vectors = kept_vecs
-                self._chunk_ids = kept_ids
-                self._id_to_pos = {cid: i for i, cid in enumerate(self._chunk_ids)}
-
-    def rebuild_index(self, embeddings: np.ndarray, chunk_ids: List[str]) -> None:
-        self.build_index(embeddings, chunk_ids)
-
-    # ── Search ────────────────────────────────────────────────────
-
-    def search(self, query_embedding: np.ndarray, top_k: int = 20) -> List[Tuple[str, float]]:
-        """Return (chunk_id, score) pairs, highest score first."""
-        if not self._chunk_ids:
-            return []
-
-        q = self._normalise(query_embedding.reshape(1, -1))
-        top_k = min(top_k, len(self._chunk_ids))
-
-        if self._faiss is not None and self._index is not None:
-            scores, indices = self._index.search(q, top_k)
-            results = []
-            for score, idx in zip(scores[0], indices[0]):
-                if 0 <= idx < len(self._chunk_ids):
-                    results.append((self._chunk_ids[idx], float(score)))
-            return results
-
-        # numpy fallback
-        if self._vectors is None:
-            return []
-        similarities = np.dot(self._vectors, q.T).flatten()
-        top_indices = np.argsort(-similarities)[:top_k]
-        return [(self._chunk_ids[i], float(similarities[i])) for i in top_indices]
-
-    # ── Persistence ───────────────────────────────────────────────
-
-    def save_index(self) -> None:
-        self._index_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if self._faiss is not None and self._index is not None:
-            self._faiss.write_index(self._index, str(self._index_path))
-        elif self._vectors is not None:
-            np.save(str(self._index_path) + ".npy", self._vectors)
-
-        self._meta_path.write_text(
-            json.dumps({"chunk_ids": self._chunk_ids, "dimension": self.dimension}),
-            encoding="utf-8",
+        # Dimension resolution: explicit > settings > 384.
+        resolved_dimension = int(
+            dimension
+            if dimension is not None
+            else getattr(get_settings(), "embedding_dimension", _DEFAULT_DIMENSION)
+            or _DEFAULT_DIMENSION
         )
-        logger.info("Index saved to %s", self._index_path)
+        if resolved_dimension <= 0:
+            raise ValueError(f"dimension must be positive, got {resolved_dimension}")
 
-    def load_index(self) -> bool:
-        if not self._meta_path.exists():
-            return False
-        try:
-            meta = json.loads(self._meta_path.read_text("utf-8"))
-            self._chunk_ids = meta["chunk_ids"]
-            self._id_to_pos = {cid: i for i, cid in enumerate(self._chunk_ids)}
-            self.dimension = meta.get("dimension", self.dimension)
+        if store is not None:
+            self._store = store
+        else:
+            self._store = FAISSVectorStore(
+                dimension=resolved_dimension,
+                store_path=_resolve_store_dir(index_path, store_path),
+            )
+        logger.debug(
+            "VectorRetriever over FAISSVectorStore(dimension=%d, path=%s)",
+            self._store.dimension,
+            self._store.store_path,
+        )
 
-            if self._faiss is not None and self._index_path.exists():
-                self._index = self._faiss.read_index(str(self._index_path))
-            elif Path(str(self._index_path) + ".npy").exists():
-                self._vectors = np.load(str(self._index_path) + ".npy")
-            logger.info("Index loaded: %d vectors", len(self._chunk_ids))
-            return True
-        except Exception as exc:
-            logger.warning("Failed to load index: %s", exc)
-            return False
+    # ------------------------------------------------------------------
+    # Accessors
+    # ------------------------------------------------------------------
 
-    # ── Helpers ───────────────────────────────────────────────────
+    @property
+    def dimension(self) -> int:
+        """Embedding dimensionality of the backing store."""
+        return int(self._store.dimension)
 
-    @staticmethod
-    def _normalise(vectors: np.ndarray) -> np.ndarray:
-        v = np.asarray(vectors, dtype=np.float32)
-        if v.ndim == 1:
-            v = v.reshape(1, -1)
-        norms = np.linalg.norm(v, axis=1, keepdims=True)
-        norms = np.maximum(norms, 1e-10)
-        return v / norms
+    @property
+    def store(self) -> FAISSVectorStore:
+        """The delegated Phase-2 vector store."""
+        return self._store
 
     @property
     def index_size(self) -> int:
-        return len(self._chunk_ids)
+        """Number of vectors currently indexed."""
+        return int(self._store.index_size)
+
+    # ------------------------------------------------------------------
+    # Index lifecycle (delegated)
+    # ------------------------------------------------------------------
+
+    def build_index(
+        self, embeddings: np.ndarray, chunk_ids: List[str], metadata: Any = None
+    ) -> None:
+        """Build a fresh index, replacing any prior index."""
+        self._store.build_index(embeddings, chunk_ids, metadata=metadata)
+
+    def add_vectors(
+        self, embeddings: np.ndarray, chunk_ids: List[str], metadata: Any = None
+    ) -> None:
+        """Append vectors/ids (and optional metadata) to the index."""
+        self._store.add_vectors(embeddings, chunk_ids, metadata=metadata)
+
+    def remove_vectors(self, chunk_ids: List[str]) -> None:
+        """Remove vectors by ``chunk_id`` (store rebuilds internally)."""
+        self._store.remove_vectors(chunk_ids)
+
+    def rebuild_index(
+        self, embeddings: np.ndarray, chunk_ids: List[str], metadata: Any = None
+    ) -> None:
+        """Rebuild from scratch with the given vectors and ids."""
+        self._store.rebuild_index(embeddings, chunk_ids, metadata=metadata)
+
+    def build_from_chunks(self, chunks: List[Any], embeddings: np.ndarray) -> None:
+        """Build the index from ``Chunk``-like objects and their embeddings.
+
+        ``Chunk`` objects are converted with ``metadata_from_chunk`` (so
+        ``doc_id``/``chunk_index``/``page``/``token_count``/``text`` are
+        populated); plain dicts with the same keys are also accepted.
+        """
+        chunk_ids: List[str] = []
+        metadata: Dict[str, ChunkMetadata] = {}
+        for chunk in chunks:
+            meta = _chunk_metadata(chunk)
+            chunk_ids.append(str(meta.chunk_id))
+            metadata[str(meta.chunk_id)] = meta
+        self._store.build_index(embeddings, chunk_ids, metadata=metadata)
+
+    # ------------------------------------------------------------------
+    # Search / retrieval
+    # ------------------------------------------------------------------
+
+    def search(
+        self, query_embedding: np.ndarray, top_k: int = 20
+    ) -> List[Tuple[str, float]]:
+        """Return ``(chunk_id, score)`` pairs, highest score first."""
+        matches = self._store.search(query_embedding, top_k=top_k)
+        return [(m.chunk_id, float(m.score)) for m in matches]
+
+    def get_vector(self, chunk_id: str) -> Optional[np.ndarray]:
+        """Stored L2-normalised vector for ``chunk_id``, or ``None``."""
+        return self._store.get_vector(chunk_id)
+
+    def get_vectors(self, chunk_ids: List[str]) -> np.ndarray:
+        """Stored vectors for ``chunk_ids`` (order preserved)."""
+        return self._store.get_vectors(chunk_ids)
+
+    def pairwise_similarity(self, a: str, b: str) -> float:
+        """Cosine similarity between two stored vectors (0.0 if unknown)."""
+        return float(self._store.pairwise_similarity(a, b))
+
+    # ------------------------------------------------------------------
+    # Persistence
+    # ------------------------------------------------------------------
+
+    def save_index(self) -> None:
+        """Persist index + embeddings + metadata to the store directory."""
+        self._store.save_index()
+
+    def load_index(self) -> bool:
+        """Load a persisted index; ``False`` if missing/corrupt."""
+        return bool(self._store.load_index())

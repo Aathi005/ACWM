@@ -123,13 +123,15 @@ def test_step_is_chunk_size_minus_overlap() -> None:
 
 
 def test_exact_multiple_boundary_nothing_dropped() -> None:
-    # N == 512 exactly: no *empty* trailing chunk; nothing dropped at boundary.
+    # N == 512 exactly: exactly one chunk; no redundant trailing chunk made up
+    # only of the 64-token overlap (Phase-2 bug #2 regression guard).
     original = ["x%d" % i for i in range(512)]
     chunks = _chunker().chunk_document(_doc(original))
-    assert len(chunks) >= 1
+    assert len(chunks) == 1
+    assert chunks[0].position == 0
     assert all(ch.text.split() for ch in chunks)  # no empty chunks
     assert all(ch.token_count > 0 for ch in chunks)
-    # every chunk non-final has 512; final chunk contained in prior overlap
+    # every chunk non-final has 512
     for ch in chunks[:-1]:
         assert len(ch.text.split()) == 512
     # consecutive 64-token overlap holds
@@ -140,6 +142,28 @@ def test_exact_multiple_boundary_nothing_dropped() -> None:
     for ch in chunks[1:]:
         reconstructed.extend(ch.text.split()[64:])
     assert reconstructed == original
+    assert reconstructed[-1] == "x511"
+
+
+def test_no_redundant_trailing_overlap_chunk() -> None:
+    """A trailing window lying entirely inside the previous overlap is dropped.
+
+    512 tokens -> 1 chunk (not 2). 576 tokens -> 2 chunks (576-448 = 128 > 64).
+    513 tokens -> 2 chunks (final window is 65 tokens, only 1 inside overlap).
+    """
+    assert len(_chunker().chunk_document(_doc(["t%d" % i for i in range(512)]))) == 1
+
+    chunks_576 = _chunker().chunk_document(_doc(["t%d" % i for i in range(576)]))
+    assert len(chunks_576) == 2
+    assert len(chunks_576[-1].text.split()) == 128
+
+    chunks_513 = _chunker().chunk_document(_doc(["t%d" % i for i in range(513)]))
+    assert len(chunks_513) == 2
+    assert len(chunks_513[-1].text.split()) == 65
+    # nothing dropped
+    rebuilt = list(chunks_513[0].text.split())
+    rebuilt.extend(chunks_513[-1].text.split()[64:])
+    assert rebuilt == ["t%d" % i for i in range(513)]
 
 
 def test_small_doc_single_chunk() -> None:

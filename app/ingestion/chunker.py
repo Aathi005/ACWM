@@ -174,6 +174,14 @@ class TextChunker:
 
             position += 1
 
+            # Stop once this window reached the end of the token stream. Without
+            # this, a document whose length is an exact multiple of
+            # (chunk_size - overlap) -- e.g. 512 tokens -> start 0 then 448 --
+            # emits a redundant trailing chunk made up of the final 64 tokens,
+            # which are entirely contained in the previous chunk's overlap.
+            if end >= len(token_page_pairs):
+                break
+
             # Advance by (chunk_size - overlap), ensuring we move forward.
             step = max(1, self.chunk_size - self.chunk_overlap)
             start += step
