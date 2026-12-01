@@ -11,9 +11,41 @@ import hashlib
 import uuid
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Type, Union
 
 from pydantic import BaseModel, Field
+
+
+# ---------------------------------------------------------------------------
+# Safe filename helper
+# ---------------------------------------------------------------------------
+
+_SAFE_FILENAME_FALLBACK = "unnamed"
+
+
+def safe_filename(name: str) -> str:
+    """Return a safe, basename-only filename.
+
+    - basename only (both ``/`` and ``\\`` separators stripped; leading dirs removed)
+    - null bytes stripped
+    - ``.`` / ``..`` blocked (never a path-traversal target)
+    - trimmed (whitespace) ; non-empty fallback ``"unnamed"``
+    """
+    if name is None:
+        return _SAFE_FILENAME_FALLBACK
+    raw = str(name).replace("\x00", "")
+    # Unify separators so Windows-style paths are handled on any platform.
+    raw = raw.replace("\\", "/")
+    parts = [p for p in raw.split("/") if p != ""]
+    base = parts[-1] if parts else ""
+    base = base.strip()
+    if base in ("", ".", ".."):
+        return _SAFE_FILENAME_FALLBACK
+    # Defensive: no separators / nulls may remain.
+    base = base.replace("/", "").replace("\\", "").replace("\x00", "").strip()
+    if base in ("", ".", ".."):
+        return _SAFE_FILENAME_FALLBACK
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -43,14 +75,14 @@ class BaseExtractor(ABC):
     """Abstract base class for all document extractors."""
 
     @abstractmethod
-    def extract(self, file_path: str | Path) -> ExtractedDocument:
+    def extract(self, file_path: Union[str, Path]) -> ExtractedDocument:
         """Extract text from *file_path* and return an ``ExtractedDocument``."""
         ...
 
     # Shared helpers --------------------------------------------------------
 
     @staticmethod
-    def _resolve_path(file_path: str | Path) -> Path:
+    def _resolve_path(file_path: Union[str, Path]) -> Path:
         path = Path(file_path).resolve()
         if not path.exists():
             raise FileNotFoundError(f"File not found: {path}")
@@ -72,7 +104,7 @@ class BaseExtractor(ABC):
 class PDFExtractor(BaseExtractor):
     """Extract text from PDF files using PyMuPDF (fitz)."""
 
-    def extract(self, file_path: str | Path) -> ExtractedDocument:
+    def extract(self, file_path: Union[str, Path]) -> ExtractedDocument:
         try:
             import fitz  # PyMuPDF
         except ImportError as exc:
@@ -94,7 +126,7 @@ class PDFExtractor(BaseExtractor):
             doc.close()
 
         return ExtractedDocument(
-            filename=path.name,
+            filename=safe_filename(path.name),
             pages=pages,
             total_pages=len(pages),
             metadata={
@@ -112,7 +144,7 @@ class PDFExtractor(BaseExtractor):
 class DOCXExtractor(BaseExtractor):
     """Extract text from DOCX files using python-docx."""
 
-    def extract(self, file_path: str | Path) -> ExtractedDocument:
+    def extract(self, file_path: Union[str, Path]) -> ExtractedDocument:
         try:
             from docx import Document as DocxDocument  # python-docx
         except ImportError as exc:
@@ -133,7 +165,7 @@ class DOCXExtractor(BaseExtractor):
         pages = [PageContent(page_num=1, text=full_text)]
 
         return ExtractedDocument(
-            filename=path.name,
+            filename=safe_filename(path.name),
             pages=pages,
             total_pages=1,
             metadata={
@@ -152,14 +184,14 @@ class DOCXExtractor(BaseExtractor):
 class TXTExtractor(BaseExtractor):
     """Extract text from plain-text (.txt) files."""
 
-    def extract(self, file_path: str | Path) -> ExtractedDocument:
+    def extract(self, file_path: Union[str, Path]) -> ExtractedDocument:
         path = self._resolve_path(file_path)
         text = path.read_text(encoding="utf-8", errors="replace")
 
         pages = [PageContent(page_num=1, text=text)]
 
         return ExtractedDocument(
-            filename=path.name,
+            filename=safe_filename(path.name),
             pages=pages,
             total_pages=1,
             metadata={
@@ -181,14 +213,14 @@ class MarkdownExtractor(BaseExtractor):
     chunking and embedding work on raw text.
     """
 
-    def extract(self, file_path: str | Path) -> ExtractedDocument:
+    def extract(self, file_path: Union[str, Path]) -> ExtractedDocument:
         path = self._resolve_path(file_path)
         text = path.read_text(encoding="utf-8", errors="replace")
 
         pages = [PageContent(page_num=1, text=text)]
 
         return ExtractedDocument(
-            filename=path.name,
+            filename=safe_filename(path.name),
             pages=pages,
             total_pages=1,
             metadata={
@@ -203,7 +235,7 @@ class MarkdownExtractor(BaseExtractor):
 # Factory function
 # ---------------------------------------------------------------------------
 
-_EXTENSION_MAP: Dict[str, type[BaseExtractor]] = {
+_EXTENSION_MAP: Dict[str, Type[BaseExtractor]] = {
     ".pdf": PDFExtractor,
     ".docx": DOCXExtractor,
     ".txt": TXTExtractor,
@@ -212,7 +244,7 @@ _EXTENSION_MAP: Dict[str, type[BaseExtractor]] = {
 }
 
 
-def get_extractor(file_path: str | Path) -> BaseExtractor:
+def get_extractor(file_path: Union[str, Path]) -> BaseExtractor:
     """Return the appropriate extractor for *file_path* based on its extension.
 
     Raises ``ValueError`` when the extension is not supported.

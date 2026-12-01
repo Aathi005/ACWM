@@ -16,7 +16,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -55,7 +55,7 @@ class DocumentManager:
 
     Parameters
     ----------
-    data_dir : str | Path
+    data_dir : Union[str, Path]
         Root directory for persisted artefacts.  Document metadata is stored
         at ``<data_dir>/processed/document_store.json``.
     chunk_size : int
@@ -66,12 +66,14 @@ class DocumentManager:
 
     def __init__(
         self,
-        data_dir: str | Path = "data",
+        data_dir: Union[str, Path] = "data",
         chunk_size: int = 512,
         chunk_overlap: int = 64,
     ) -> None:
         self._data_dir = Path(data_dir)
         self._store_path = self._data_dir / "processed" / "document_store.json"
+        # Extracted chunks persisted alongside document_store.json.
+        self._chunks_path = self._data_dir / "processed" / "chunks.json"
         self._chunker = TextChunker(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
@@ -79,7 +81,7 @@ class DocumentManager:
 
         # In-memory caches -------------------------------------------------
         self._store: DocumentStore = self._load_store()
-        self._chunks: Dict[str, List[Chunk]] = {}  # doc_id -> chunks
+        self._chunks: Dict[str, List[Chunk]] = self._load_chunks()  # doc_id -> chunks
         self._hash_index: Dict[str, str] = {
             info.file_hash: doc_id
             for doc_id, info in self._store.documents.items()
@@ -107,6 +109,38 @@ class DocumentManager:
             encoding="utf-8",
         )
 
+    def _load_chunks(self) -> Dict[str, List[Chunk]]:
+        """Load persisted chunks; corrupt/missing file → warn + empty."""
+        if not self._chunks_path.exists():
+            return {}
+        try:
+            raw = self._chunks_path.read_text(encoding="utf-8")
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError("chunks.json top-level must be an object")
+            result: Dict[str, List[Chunk]] = {}
+            for doc_id, chunk_list in data.items():
+                result[doc_id] = [Chunk.model_validate(c) for c in chunk_list]
+            return result
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Failed to load chunks file '%s' – starting empty: %s",
+                self._chunks_path, exc,
+            )
+            return {}
+
+    def _save_chunks(self) -> None:
+        """Persist all in-memory chunks to ``<data_dir>/processed/chunks.json``."""
+        self._chunks_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            doc_id: [chunk.model_dump() for chunk in chunks]
+            for doc_id, chunks in self._chunks.items()
+        }
+        self._chunks_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
     # ------------------------------------------------------------------
     # Hashing
     # ------------------------------------------------------------------
@@ -124,7 +158,7 @@ class DocumentManager:
     # Public API
     # ------------------------------------------------------------------
 
-    def is_duplicate(self, file_path: str | Path) -> bool:
+    def is_duplicate(self, file_path: Union[str, Path]) -> bool:
         """Return ``True`` when a file with the same SHA-256 hash is already indexed."""
         path = Path(file_path).resolve()
         if not path.exists():
@@ -132,7 +166,7 @@ class DocumentManager:
         file_hash = self._compute_file_hash(path)
         return file_hash in self._hash_index
 
-    def load_document(self, file_path: str | Path) -> DocumentInfo:
+    def load_document(self, file_path: Union[str, Path]) -> DocumentInfo:
         """Ingest a single document: extract → chunk → store.
 
         Raises ``ValueError`` if the file has already been indexed.  Returns
@@ -173,6 +207,7 @@ class DocumentManager:
         self._hash_index[file_hash] = extracted.doc_id
 
         self._save_store()
+        self._save_chunks()
         logger.info(
             "Loaded '%s' → %d pages, %d chunks (doc_id=%s)",
             path.name,
@@ -182,7 +217,7 @@ class DocumentManager:
         )
         return doc_info
 
-    def load_multiple(self, file_paths: List[str | Path]) -> List[DocumentInfo]:
+    def load_multiple(self, file_paths: List[Union[str, Path]]) -> List[DocumentInfo]:
         """Ingest multiple documents, skipping duplicates with a warning.
 
         Returns a list of ``DocumentInfo`` for every *successfully* loaded
@@ -221,6 +256,7 @@ class DocumentManager:
         self._hash_index.pop(info.file_hash, None)
 
         self._save_store()
+        self._save_chunks()
         logger.info("Removed document '%s' (doc_id=%s)", info.filename, doc_id)
 
     def get_all_chunks(self) -> List[Chunk]:

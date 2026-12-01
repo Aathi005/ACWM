@@ -14,11 +14,11 @@ Default parameters follow the ACWM paper spec:
 from __future__ import annotations
 
 import uuid
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
-from app.ingestion.text_extractor import ExtractedDocument
+from app.ingestion.text_extractor import ExtractedDocument, safe_filename
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ class _TokenHelper:
     """Thin wrapper around tiktoken (preferred) or a word-count heuristic."""
 
     def __init__(self) -> None:
-        self._encoder: object | None = None
+        self._encoder: Optional[object] = None
         self._use_tiktoken: bool = False
         try:
             import tiktoken  # type: ignore[import-untyped]
@@ -123,7 +123,7 @@ class TextChunker:
         *majority* of text is used; ties go to the earlier page.
         """
         # 1. Flatten pages into (token, page_num) pairs so we can track origin.
-        token_page_pairs: List[tuple[str, int]] = []
+        token_page_pairs: List[Tuple[str, int]] = []
         for page in extracted_doc.pages:
             tokens = self._tok.encode(page.text)
             for tok in tokens:
@@ -149,7 +149,7 @@ class TextChunker:
                 continue
 
             # Determine majority page number.
-            page_counts: dict[int, int] = {}
+            page_counts: Dict[int, int] = {}
             for _, pn in window:
                 page_counts[pn] = page_counts.get(pn, 0) + 1
             majority_page = min(
@@ -164,7 +164,7 @@ class TextChunker:
                 Chunk(
                     chunk_id=chunk_id,
                     doc_id=extracted_doc.doc_id,
-                    doc_filename=extracted_doc.filename,
+                    doc_filename=safe_filename(extracted_doc.filename),
                     text=text,
                     page_num=majority_page,
                     position=position,

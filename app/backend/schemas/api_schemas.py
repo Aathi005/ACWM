@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 # ── Document Schemas ─────────────────────────────────────────────
@@ -126,13 +126,31 @@ class BenchmarkResponse(BaseModel):
 
 # ── Settings Schemas ─────────────────────────────────────────────
 class SettingsUpdate(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     embedding_model: Optional[str] = None
     llm_provider: Optional[str] = None
     candidate_pool_size: Optional[int] = None
     chunk_size: Optional[int] = None
     chunk_overlap: Optional[int] = None
-    budget_min: Optional[int] = None
-    budget_max: Optional[int] = None
+    budget_min_tokens: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "budget_min_tokens",
+            "budget_min",
+            "BUDGET_MIN_TOKENS",
+            "BUDGET_MIN",
+        ),
+    )
+    budget_max_tokens: Optional[int] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "budget_max_tokens",
+            "budget_max",
+            "BUDGET_MAX_TOKENS",
+            "BUDGET_MAX",
+        ),
+    )
     alpha: Optional[float] = None
     beta: Optional[float] = None
     gamma: Optional[float] = None

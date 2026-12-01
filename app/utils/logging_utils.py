@@ -15,7 +15,7 @@ import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Dict, Generator, List, Literal, Optional
+from typing import Dict, Generator, List, Literal, Optional, Union
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -28,24 +28,24 @@ _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 PipelineStage = Literal[
     "query_analysis",
-    "budget_estimation",
-    "retrieval",
-    "ranking",
-    "diversity_selection",
-    "compression",
-    "context_assembly",
-    "generation",
+    "adaptive_context_budget",
+    "over_provisioned_retrieval",
+    "hybrid_relevance_ranking",
+    "mmr_diversity_selection",
+    "budget_check",
+    "conditional_extractive_compression",
+    "context_assembly_generation",
 ]
 
 PIPELINE_STAGES: List[PipelineStage] = [
     "query_analysis",
-    "budget_estimation",
-    "retrieval",
-    "ranking",
-    "diversity_selection",
-    "compression",
-    "context_assembly",
-    "generation",
+    "adaptive_context_budget",
+    "over_provisioned_retrieval",
+    "hybrid_relevance_ranking",
+    "mmr_diversity_selection",
+    "budget_check",
+    "conditional_extractive_compression",
+    "context_assembly_generation",
 ]
 
 
@@ -57,7 +57,7 @@ _LOGGING_CONFIGURED = False
 
 
 def setup_logging(
-    level: int | str = logging.INFO,
+    level: Union[int, str] = logging.INFO,
     log_file: Optional[str] = None,
 ) -> None:
     """Configure the root logger **and** the ``acwm`` logger.
@@ -138,10 +138,10 @@ class TimingContext:
 
     Usage::
 
-        timer = TimingContext("retrieval")
+        timer = TimingContext("over_provisioned_retrieval")
         with timer:
             do_retrieval()
-        print(timer.result)  # TimingResult(label='retrieval', elapsed=12.34ms)
+        print(timer.result)  # TimingResult(label='over_provisioned_retrieval', elapsed=12.34ms)
     """
 
     def __init__(self, label: str = "unnamed") -> None:
@@ -187,15 +187,17 @@ class PipelineTimer:
     """Track per‑stage timings for the full ACWM pipeline.
 
     Stages (in order):
-        query_analysis → budget_estimation → retrieval → ranking →
-        diversity_selection → compression → context_assembly → generation
+        query_analysis → adaptive_context_budget →
+        over_provisioned_retrieval → hybrid_relevance_ranking →
+        mmr_diversity_selection → budget_check →
+        conditional_extractive_compression → context_assembly_generation
 
     Usage::
 
         pt = PipelineTimer()
-        with pt.time("retrieval"):
+        with pt.time("over_provisioned_retrieval"):
             passages = retrieve(query)
-        with pt.time("ranking"):
+        with pt.time("hybrid_relevance_ranking"):
             ranked = rank(passages)
         pt.summary()
     """

@@ -22,6 +22,7 @@ PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from app.generation.llm_interface import get_llm_provider
 from app.backend.schemas.api_schemas import (
     DocumentUploadResponse,
     DocumentListResponse,
@@ -76,7 +77,7 @@ def _get_doc_manager():
         from app.ingestion.document_loader import DocumentManager
         cfg = _get_config()
         _state["doc_manager"] = DocumentManager(
-            processed_path=cfg.processed_path,
+            data_dir=str(cfg.resolved_processed_path.parent),
             chunk_size=cfg.chunk_size,
             chunk_overlap=cfg.chunk_overlap,
         )
@@ -117,7 +118,6 @@ async def health():
 
     llm_available = False
     try:
-        from app.generation.llm_interface import get_llm_provider
         provider = get_llm_provider(cfg)
         llm_available = provider.is_available()
     except Exception:
@@ -358,7 +358,6 @@ async def get_settings():
     cfg = _get_config()
     llm_available = False
     try:
-        from app.generation.llm_interface import get_llm_provider
         provider = get_llm_provider(cfg)
         llm_available = provider.is_available()
     except Exception:
