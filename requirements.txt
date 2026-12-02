@@ -12,13 +12,11 @@ python-docx>=1.1.0
 markdown>=3.5.0
 
 # Embeddings and ML
-sentence-transformers>=2.2.0
-torch>=2.1.0
-transformers>=4.36.0
+# sentence-transformers / torch / transformers are optional – see
+# "Optional ML / Vector Extras" at the end of this file.
 
 # Vector store
 faiss-cpu>=1.7.4
-chromadb>=0.4.0
 
 # Lexical retrieval
 rank-bm25>=0.2.2
@@ -36,6 +34,9 @@ pandas>=2.1.0
 # ragas>=0.1.0  # Optional: install separately if needed
 
 # LLM providers
+# The `openai` / `google-generativeai` SDKs are optional at runtime because the
+# OpenAI, Google and Local adapters speak HTTP directly via `httpx`
+# (see app/generation/providers); the pins below are kept for compatibility.
 openai>=1.6.0
 google-generativeai>=0.3.0
 
@@ -48,3 +49,14 @@ python-dotenv>=1.0.0
 httpx>=0.25.0
 python-multipart>=0.0.6
 aiofiles>=23.2.0
+
+# Optional ML / Vector Extras
+# Not installed in the current environment. EmbeddingService automatically
+# falls back to deterministic hash embeddings (is_fallback=True) until
+# sentence-transformers is installed; those vectors are NOT semantically
+# meaningful and must be labelled as placeholder results.
+# sentence-transformers>=2.2.0
+# torch>=2.1.0
+# transformers>=4.36.0
+# chromadb>=0.4.0
+

@@ -33,6 +33,29 @@ class DocumentRemoveResponse(BaseModel):
     message: str
 
 
+class ChunkInfo(BaseModel):
+    chunk_id: str
+    doc_id: str
+    doc_filename: str
+    text: str
+    page_num: Optional[int] = None
+    position: int
+    token_count: int
+
+
+class DocumentChunksResponse(BaseModel):
+    doc_id: str
+    filename: str
+    num_chunks: int
+    chunks: List[ChunkInfo]
+
+
+class IndexRebuildResponse(BaseModel):
+    message: str
+    documents_indexed: int
+    total_chunks: int
+
+
 # ── Query Schemas ────────────────────────────────────────────────
 class QueryRequest(BaseModel):
     query: str = Field(..., min_length=1, description="User query")
@@ -183,3 +206,4 @@ class HealthResponse(BaseModel):
     total_chunks: int
     embedding_model: str
     vector_store: str
+    embedding_fallback: bool

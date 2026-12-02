@@ -48,11 +48,19 @@ class ACWMSettings(BaseSettings):
     # OpenAI
     openai_api_key: str = Field(default="", description="OpenAI API key")
     openai_model: str = Field(default="gpt-4o-mini", description="OpenAI model name")
+    openai_base_url: str = Field(
+        default="https://api.openai.com/v1",
+        description="OpenAI-compatible API base URL (no trailing slash required)",
+    )
 
     # Google Gemini
     google_api_key: str = Field(default="", description="Google AI API key")
     google_model: str = Field(
         default="gemini-1.5-flash", description="Google Gemini model name"
+    )
+    google_base_url: str = Field(
+        default="https://generativelanguage.googleapis.com/v1beta",
+        description="Google Generative Language API base URL",
     )
 
     # Local (e.g. Ollama)
@@ -150,6 +158,16 @@ class ACWMSettings(BaseSettings):
     backend_port: int = Field(default=8000, ge=1, le=65535, description="FastAPI port")
     frontend_port: int = Field(
         default=8501, ge=1, le=65535, description="Streamlit port"
+    )
+    request_timeout_seconds: float = Field(
+        default=30.0, gt=0, description="Outbound HTTP request timeout in seconds"
+    )
+    max_upload_size_mb: int = Field(
+        default=10, ge=1, le=512, description="Maximum upload size in megabytes"
+    )
+    cors_allow_origins: str = Field(
+        default="http://localhost:8501,http://127.0.0.1:8501",
+        description="Comma-separated list of allowed CORS origins",
     )
 
     # ── Derived helpers ───────────────────────────────────────────────────
