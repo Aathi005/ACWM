@@ -4,8 +4,9 @@ Entry point for starting the application.
 """
 import argparse
 import os
-import sys
 import subprocess
+import sys
+import time
 
 
 def main():
@@ -80,20 +81,51 @@ def start_frontend(port: int):
 
 
 def start_both(host: str, backend_port: int, frontend_port: int):
-    """Start both backend and frontend."""
-    import threading
+    """Start both backend and frontend.
 
-    # Start backend in a thread
-    backend_thread = threading.Thread(
-        target=start_backend, args=(host, backend_port), daemon=True
+    The backend is launched as a **child process** (``subprocess.Popen``) rather
+    than a ``threading.Thread``: Uvicorn's ``--reload`` supervisor installs
+    signal handlers, and a signal handler can only be registered from the main
+    thread of the main interpreter. Running it in a thread therefore crashes
+    with ``ValueError: signal only works in main thread of the main
+    interpreter``. A child process keeps signal handling inside its own main
+    thread and gives us a handle to shut it down cleanly.
+    """
+    print(f"Starting ACWM Backend on {host}:{backend_port}...")
+    backend_proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.backend.main:app",
+            "--host",
+            host,
+            "--port",
+            str(backend_port),
+            "--reload",
+            "--log-level",
+            "info",
+        ]
     )
-    backend_thread.start()
 
-    import time
-    time.sleep(2)  # Give backend time to start
+    try:
+        time.sleep(2)  # Give backend time to start
+        # Start frontend in main thread; Ctrl+C / normal exit lands in finally.
+        start_frontend(frontend_port)
+    finally:
+        _stop_backend(backend_proc)
 
-    # Start frontend in main thread
-    start_frontend(frontend_port)
+
+def _stop_backend(backend_proc):
+    """Terminate the backend child process, escalating to kill if needed."""
+    if backend_proc is None:
+        return
+    try:
+        backend_proc.terminate()
+        backend_proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        backend_proc.kill()
+        backend_proc.wait()
 
 
 def run_tests():
