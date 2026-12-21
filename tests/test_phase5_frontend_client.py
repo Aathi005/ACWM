@@ -22,6 +22,9 @@ from app.frontend.client import (
     SUPPORTED_UPLOAD_EXTENSIONS,
     ACWMClient,
     APIResult,
+    BENCHMARK_FALLBACK_WARNING,
+    BENCHMARK_MOCK_WARNING,
+    benchmark_integrity_warnings,
     format_validation_detail,
     get_client,
     is_supported_upload,
@@ -395,16 +398,39 @@ def test_settings_valid_partial_update(api_client):
     assert client.get_settings().data["mmr_lambda"] == pytest.approx(0.3)
 
 
-# ── 8. Benchmark placeholder ────────────────────────────────────────
-def test_benchmark_returns_501(api_client):
-    result = _client(api_client).benchmark(methods=["acwm"], num_samples=2)
+# ── 8. Benchmark (Phase 6: measured, never paper-reported) ──────────
+def test_benchmark_returns_measured_results(api_client):
+    client = _client(api_client)
 
-    assert result.ok is False
-    assert result.status_code == 501
-    message = result.error_text()
-    assert message.lower().startswith("not implemented")
-    assert result.data is None
-    assert "Traceback" not in message
+    # No corpus + no fixture: the client surfaces the actionable 400.
+    refused = client.benchmark(methods=["acwm"], num_samples=2)
+    assert refused.ok is False
+    assert refused.status_code == 400
+    assert "No documents indexed" in refused.error_text()
+    assert refused.data is None
+    assert "Traceback" not in refused.error_text()
+
+    result = client.benchmark(
+        methods=["acwm", "fixed_topk"], num_samples=2, use_builtin_fixture=True
+    )
+
+    assert result.ok is True
+    assert result.status_code == 200
+    assert result.data["paper_reported"] == {}
+    assert set(result.data["results"]) == {"acwm", "fixed_topk"}
+    assert result.data["num_queries"] == 2
+    assert result.data["is_mock"] is True
+    assert isinstance(result.data["embedding_fallback"], bool)
+    for row in result.data["results"].values():
+        assert row["answer_relevance"] is None
+        assert row["faithfulness"] is None
+        assert isinstance(row["context_tokens"], (int, float))
+
+    # The mock provider warning always applies; the fallback warning applies
+    # exactly when the payload says hash embeddings were used.
+    warnings = benchmark_integrity_warnings(result.data)
+    assert BENCHMARK_MOCK_WARNING in warnings
+    assert (BENCHMARK_FALLBACK_WARNING in warnings) is result.data["embedding_fallback"]
 
 
 # ── 9. Connection failures ──────────────────────────────────────────

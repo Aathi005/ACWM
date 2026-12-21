@@ -37,6 +37,25 @@ def backend_connection_error(result: APIResult) -> Optional[str]:
     )
 
 
+def vector_store_identity(health: Mapping[str, Any]) -> str:
+    """Return the exact vector-store identity, e.g. ``FAISS · IndexFlatIP (Cosine)``."""
+    if not isinstance(health, Mapping):
+        return ""
+    store = str(health.get("vector_store") or "").strip()
+    if not store:
+        return ""
+    label = store.upper()
+    index = str(health.get("vector_store_index") or "").strip()
+    metric = str(health.get("vector_store_metric") or "").strip()
+    if index:
+        label = "{store} · {index}".format(store=label, index=index)
+    if metric:
+        label = "{label} ({metric})".format(
+            label=label, metric=metric[:1].upper() + metric[1:]
+        )
+    return label
+
+
 def render_backend_status(client: ACWMClient) -> Optional[Dict[str, Any]]:
     """Render a compact backend status block and return the health payload.
 
@@ -58,19 +77,10 @@ def render_backend_status(client: ACWMClient) -> Optional[Dict[str, Any]]:
 
     health = result.data if isinstance(result.data, Mapping) else {}
     status = str(health.get("status") or "unknown")
-    provider = str(health.get("llm_provider") or "unknown")
-    version = str(health.get("version") or "?")
     if status.lower() == "healthy":
         st.success("Backend online")
     else:
         st.warning("Backend reachable (status: {status})".format(status=status))
-    st.caption(
-        "v{version} · LLM: {provider} · vector store: {store}".format(
-            version=version,
-            provider=provider,
-            store=str(health.get("vector_store") or "?"),
-        )
-    )
 
     warning = embedding_fallback_warning(health)
     if warning:

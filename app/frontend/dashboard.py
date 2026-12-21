@@ -21,24 +21,26 @@ import streamlit as st  # noqa: E402
 
 from app.frontend.client import get_client  # noqa: E402
 from app.frontend.components.status import render_backend_status  # noqa: E402
+from app.frontend.components.theme import inject_theme  # noqa: E402
 
 #: Directory holding the page scripts passed to ``st.navigation``.
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
 
 #: (script filename, navigation title, URL path, icon) in display order.
 PAGE_SPECS: Tuple[Tuple[str, str, str, str], ...] = (
-    ("overview.py", "Overview", "overview", "📊"),
-    ("documents.py", "Documents", "documents", "📄"),
-    ("ask.py", "Ask", "ask", "💬"),
-    ("inspection.py", "Inspection", "inspection", "🔍"),
-    ("baselines.py", "Baselines", "baselines", "📈"),
-    ("evaluation.py", "Evaluation", "evaluation", "🧪"),
-    ("settings.py", "Settings", "settings", "⚙️"),
+    ("overview.py", "Overview", "overview", ":material/dashboard:"),
+    ("documents.py", "Documents", "documents", ":material/description:"),
+    ("ask.py", "Ask", "ask", ":material/forum:"),
+    ("inspection.py", "Inspection", "inspection", ":material/manage_search:"),
+    ("baselines.py", "Baselines", "baselines", ":material/bar_chart:"),
+    ("evaluation.py", "Evaluation", "evaluation", ":material/science:"),
+    ("about.py", "About", "about", ":material/info:"),
+    ("settings.py", "Settings", "settings", ":material/settings:"),
 )
 
 
 def _build_pages() -> List[Any]:
-    """Create the ``st.Page`` entries for the seven dashboard views."""
+    """Create the ``st.Page`` entries for the dashboard views."""
     pages: List[Any] = []
     for filename, title, url_path, icon in PAGE_SPECS:
         pages.append(
@@ -54,10 +56,16 @@ def _build_pages() -> List[Any]:
 
 def main() -> None:
     """Configure the page, render the sidebar, then run the selected view."""
-    st.set_page_config(page_title="ACWM", page_icon="📄", layout="wide")
+    st.set_page_config(
+        page_title="ACWM", page_icon=":material/monitoring:", layout="wide"
+    )
+    inject_theme()
 
     st.sidebar.markdown("### ACWM")
-    st.sidebar.caption("Adaptive Context Window Management")
+    st.sidebar.caption(
+        "Adaptive Context-Window Manager — ask questions, inspect the pipeline "
+        "and compare methods."
+    )
 
     client = get_client()
     try:
@@ -67,7 +75,7 @@ def main() -> None:
         client.close()
 
     st.sidebar.divider()
-    st.sidebar.caption("Phase 5 · documents, querying and pipeline inspection")
+    st.sidebar.caption("Local research dashboard · live retrieval & benchmarks")
 
     navigation = st.navigation(_build_pages())
     navigation.run()

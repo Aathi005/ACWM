@@ -41,6 +41,7 @@ PAGE_NAMES = (
     "inspection",
     "baselines",
     "evaluation",
+    "about",
     "settings",
 )
 
@@ -50,6 +51,7 @@ def test_frontend_modules_import_without_a_streamlit_runtime():
     import app.frontend.dashboard as dashboard
     from app.frontend.components import charts, layout, status, tables, validation
     from app.frontend.pages import (
+        about,
         ask,
         baselines,
         documents,
@@ -60,6 +62,7 @@ def test_frontend_modules_import_without_a_streamlit_runtime():
     )
 
     modules = (
+        about,
         ask,
         baselines,
         documents,
@@ -503,7 +506,7 @@ def _float_literals(path):
     return literals
 
 
-@pytest.mark.parametrize("page_name", ["baselines", "evaluation"])
+@pytest.mark.parametrize("page_name", ["baselines", "evaluation", "about"])
 def test_pages_contain_no_plausible_hardcoded_metric(page_name):
     path = PAGES_DIR / "{0}.py".format(page_name)
     suspicious = [

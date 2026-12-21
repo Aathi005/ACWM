@@ -36,9 +36,33 @@ ACWM_STAGES: List[str] = [
     "context_assembly_generation",
 ]
 
+#: Canonical benchmark method order (matches the backend's default list).
+METHOD_ORDER: List[str] = [
+    "acwm",
+    "fixed_topk",
+    "full_context",
+    "reranked",
+    "fixed_compression",
+]
+
+#: Display labels for benchmark methods.
+METHOD_LABELS: Mapping[str, str] = {
+    "acwm": "ACWM",
+    "fixed_topk": "Fixed top-k",
+    "full_context": "Full context",
+    "reranked": "Re-ranked",
+    "fixed_compression": "Fixed compression",
+}
+
 _LAYOUT_DEFAULTS: Dict[str, Any] = {
-    "template": "plotly_white",
+    "template": "plotly_dark",
     "margin": dict(l=10, r=10, t=50, b=10),
+    "font": dict(color="#CBD5E1"),
+    "paper_bgcolor": "rgba(0,0,0,0)",
+    "plot_bgcolor": "rgba(0,0,0,0)",
+    "colorway": ["#22D3EE", "#FBBF24", "#A78BFA", "#34D399", "#FB7185"],
+    "xaxis": dict(gridcolor="rgba(148,163,184,0.16)"),
+    "yaxis": dict(gridcolor="rgba(148,163,184,0.16)"),
 }
 
 
@@ -73,7 +97,7 @@ def empty_figure(message: str) -> Any:
             yref="paper",
             x=0.5,
             y=0.5,
-            font=dict(size=14, color="#666666"),
+            font=dict(size=14, color="#94A3B8"),
         )
         figure.update_xaxes(visible=False)
         figure.update_yaxes(visible=False)
@@ -94,13 +118,13 @@ def budget_vs_actual_figure(budget_tokens: int, context_tokens: int) -> Any:
                     name="Adaptive budget B(q)",
                     x=["Context window"],
                     y=[budget],
-                    marker_color="#4C78A8",
+                    marker_color="#22D3EE",
                 ),
                 go.Bar(
                     name="Actual context tokens",
                     x=["Context window"],
                     y=[actual],
-                    marker_color="#F58518",
+                    marker_color="#FBBF24",
                 ),
             ]
         )
@@ -224,17 +248,141 @@ def stage_latency_figure(timing: Mapping[str, Any]) -> Any:
                     x=values,
                     y=labels,
                     orientation="h",
-                    marker_color="#54A24B",
+                    marker_color="#34D399",
                 )
             ]
         )
+        layout: Dict[str, Any] = dict(_LAYOUT_DEFAULTS)
+        layout["yaxis"] = dict(_LAYOUT_DEFAULTS.get("yaxis", {}), autorange="reversed")
         figure.update_layout(
             title="Per-stage latency (milliseconds)",
             xaxis_title="Milliseconds",
-            yaxis=dict(autorange="reversed"),
             height=380,
-            **dict(_LAYOUT_DEFAULTS),
+            **layout,
         )
         return figure
     except Exception:  # noqa: BLE001
         return empty_figure("Stage latencies could not be plotted.")
+
+
+# ── Benchmark comparison figures ─────────────────────────────────
+def _benchmark_method_names(results: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """Return present method keys: canonical order first, extras alphabetically."""
+    names: List[str] = []
+    for name in METHOD_ORDER:
+        if name in results:
+            names.append(name)
+    extras = sorted(
+        str(name) for name in results.keys() if str(name) not in METHOD_ORDER
+    )
+    return names + extras
+
+
+def method_metric_figure(
+    results: Mapping[str, Mapping[str, Any]],
+    metric_key: str,
+    title: str,
+    yaxis_title: str,
+) -> Any:
+    """One bar per measured method for *metric_key*, missing values as gaps.
+
+    Methods appear in :data:`METHOD_ORDER` order, followed by any unexpected
+    methods alphabetically.  A ``None`` metric stays ``None`` so Plotly renders
+    a gap: a missing measurement is never drawn as a fabricated ``0``.  Empty or
+    malformed input (or a metric the backend did not measure for any method)
+    yields an annotation-only :func:`empty_figure`.
+    """
+    try:
+        if not isinstance(results, Mapping) or not results:
+            return empty_figure(
+                "No benchmark results are available for '{metric}'.".format(
+                    metric=title or metric_key
+                )
+            )
+
+        names = _benchmark_method_names(results)
+        labels: List[str] = []
+        values: List[Optional[float]] = []
+        for name in names:
+            row = results.get(name)
+            if not isinstance(row, Mapping):
+                continue
+            labels.append(METHOD_LABELS.get(name, str(name)))
+            values.append(_as_float(row.get(metric_key)))
+
+        if not labels:
+            return empty_figure(
+                "No benchmark results are available for '{metric}'.".format(
+                    metric=title or metric_key
+                )
+            )
+        if all(value is None for value in values):
+            return empty_figure(
+                "The backend did not measure '{metric}' for this run.".format(
+                    metric=title or metric_key
+                )
+            )
+
+        figure = go.Figure(
+            data=[
+                go.Bar(
+                    name=title or metric_key,
+                    x=labels,
+                    y=values,
+                    marker_color="#22D3EE",
+                )
+            ]
+        )
+        figure.update_layout(
+            title=title or metric_key,
+            xaxis_title="Method",
+            yaxis_title=yaxis_title,
+            showlegend=False,
+            height=340,
+            **dict(_LAYOUT_DEFAULTS),
+        )
+        return figure
+    except Exception:  # noqa: BLE001
+        return empty_figure(
+            "'{metric}' could not be plotted.".format(metric=title or metric_key)
+        )
+
+
+def context_tokens_figure(results: Mapping[str, Mapping[str, Any]]) -> Any:
+    """Context tokens actually sent to the LLM, per method."""
+    return method_metric_figure(
+        results,
+        "context_tokens",
+        "Context tokens per method",
+        "Tokens",
+    )
+
+
+def token_reduction_figure(results: Mapping[str, Mapping[str, Any]]) -> Any:
+    """Token reduction (%) as measured by the backend, per method."""
+    return method_metric_figure(
+        results,
+        "token_reduction_pct",
+        "Token reduction per method",
+        "Percent (%)",
+    )
+
+
+def recall_at_5_figure(results: Mapping[str, Mapping[str, Any]]) -> Any:
+    """Recall@5 as measured by the backend, per method."""
+    return method_metric_figure(
+        results,
+        "recall_at_5",
+        "Recall@5 per method",
+        "Recall@5",
+    )
+
+
+def latency_figure(results: Mapping[str, Mapping[str, Any]]) -> Any:
+    """Measured latency in milliseconds, per method."""
+    return method_metric_figure(
+        results,
+        "latency_ms",
+        "Latency per method",
+        "Milliseconds",
+    )

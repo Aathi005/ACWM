@@ -13,6 +13,7 @@ into an honest, user-facing message while the raw payload is preserved in
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import quote
@@ -140,6 +141,7 @@ class APIResult:
     error: Optional[str] = None
     detail: Any = None
     is_connection_error: bool = False
+    elapsed_ms: Optional[float] = None
 
     def error_text(self) -> str:
         """Return the user-facing error message (never empty)."""
@@ -194,6 +196,15 @@ class ACWMClient:
     def health(self) -> APIResult:
         """``GET /health``."""
         return self._request("GET", "/health")
+
+    def stats(self) -> APIResult:
+        """``GET /stats``.
+
+        Same telemetry shape as ``/health``; provided for API completeness so
+        callers can read the dedicated statistics endpoint without changing
+        the existing ``/health`` contract.
+        """
+        return self._request("GET", "/stats")
 
     def get_settings(self) -> APIResult:
         """``GET /settings``."""
@@ -259,13 +270,29 @@ class ACWMClient:
         query: str,
         method: str = "acwm",
         skip_generation: bool = False,
+        budget_override: Optional[int] = None,
+        candidate_pool_size: Optional[int] = None,
     ) -> APIResult:
-        """``POST /query`` with a JSON body."""
-        body = {
+        """``POST /query`` with a JSON body.
+
+        ``budget_override`` and ``candidate_pool_size`` are the experimental
+        per-query ACWM overrides; they are only added to the body when the
+        caller actually set them, so the payload is byte-identical to the
+        Phase-5 contract whenever no override is requested.
+        """
+        body: Dict[str, Any] = {
             "query": str(query or ""),
             "method": str(method or "acwm"),
             "skip_generation": bool(skip_generation),
         }
+        if budget_override is not None:
+            coerced_budget = _coerce_int(budget_override)
+            if coerced_budget is not None:
+                body["budget_override"] = coerced_budget
+        if candidate_pool_size is not None:
+            coerced_pool = _coerce_int(candidate_pool_size)
+            if coerced_pool is not None:
+                body["candidate_pool_size"] = coerced_pool
         return self._request("POST", "/query", json_body=body)
 
     def benchmark(
@@ -273,14 +300,28 @@ class ACWMClient:
         methods: Optional[List[str]] = None,
         num_samples: int = 10,
         dataset_split: str = "dev",
+        use_builtin_fixture: bool = False,
+        seed: Optional[int] = 42,
     ) -> APIResult:
-        """``POST /benchmark``; ``methods`` is only sent when provided."""
+        """``POST /benchmark``.
+
+        ``methods`` is only sent when provided (the backend then uses its own
+        default list).  ``use_builtin_fixture`` is always sent so the backend
+        never has to guess which corpus to evaluate; ``seed`` is sent whenever
+        it is not ``None`` so the recorded provenance matches the run.
+        """
         body: Dict[str, Any] = {
             "num_samples": int(num_samples),
             "dataset_split": str(dataset_split or "dev"),
+            "use_builtin_fixture": bool(use_builtin_fixture),
         }
         if methods is not None:
             body["methods"] = [str(method) for method in methods]
+        if seed is not None:
+            try:
+                body["seed"] = int(seed)
+            except (TypeError, ValueError):
+                logger.warning("Ignoring a non-integer benchmark seed.")
         return self._request("POST", "/benchmark", json_body=body)
 
     # -- internals ---------------------------------------------------
@@ -298,7 +339,9 @@ class ACWMClient:
             kwargs["files"] = files
 
         try:
+            started = time.perf_counter()
             response = self._http.request(method, path, **kwargs)
+            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         except httpx.RequestError as exc:
             logger.warning(
                 "Cannot reach the ACWM backend (%s %s): %s",
@@ -328,9 +371,13 @@ class ACWMClient:
                 detail=type(exc).__name__,
             )
 
-        return self._interpret(response)
+        return self._interpret(response, elapsed_ms=elapsed_ms)
 
-    def _interpret(self, response: httpx.Response) -> APIResult:
+    def _interpret(
+        self,
+        response: httpx.Response,
+        elapsed_ms: Optional[float] = None,
+    ) -> APIResult:
         status = getattr(response, "status_code", None)
         payload: Any = None
         raw_text = ""
@@ -346,7 +393,12 @@ class ACWMClient:
 
         if status is not None and 200 <= status < 300:
             logger.debug("Backend call succeeded with HTTP %s.", status)
-            return APIResult(ok=True, status_code=status, data=payload)
+            return APIResult(
+                ok=True,
+                status_code=status,
+                data=payload,
+                elapsed_ms=elapsed_ms,
+            )
 
         detail = _extract_detail(payload, raw_text)
         logger.warning("Backend returned HTTP %s.", status)
@@ -355,6 +407,7 @@ class ACWMClient:
             status_code=status,
             error=self._error_message(status, detail),
             detail=detail,
+            elapsed_ms=elapsed_ms,
         )
 
     def _error_message(self, status: Optional[int], detail: Any) -> str:
@@ -384,6 +437,20 @@ class ACWMClient:
         if status is None:
             return _GENERIC_ERROR
         return "Request failed (HTTP {code}).".format(code=status)
+
+
+def _coerce_int(value: Any) -> Optional[int]:
+    """Return *value* as an ``int``, or ``None`` when it is not numeric.
+
+    Booleans are rejected on purpose: ``True`` is never a meaningful budget or
+    candidate-pool size, so it must not silently become ``1``.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _coerce_bytes(content: Any) -> bytes:
@@ -416,3 +483,79 @@ def get_client(
 ) -> ACWMClient:
     """Return a new :class:`ACWMClient` (plain factory, no caching)."""
     return ACWMClient(base_url=base_url, http_client=http_client)
+
+
+# ── Response payload helpers (pure, streamlit-free) ───────────────
+#: Shown when a benchmark run used deterministic fallback embeddings.
+BENCHMARK_FALLBACK_WARNING = (
+    "Fallback embeddings were used for this benchmark run. The semantic "
+    "similarity, MMR redundancy and Recall@5 values are placeholder-quality and "
+    "are NOT valid semantic benchmark results. Install the configured "
+    "sentence-transformers model and re-run before citing any number."
+)
+
+#: Shown when a benchmark run used the deterministic mock LLM provider.
+BENCHMARK_MOCK_WARNING = (
+    "The deterministic mock LLM provider produced the answers for this benchmark "
+    "run. The LLM-judged metrics (answer relevance and faithfulness) are "
+    "unavailable here, so any answer text is a placeholder; treat the run as a "
+    "pipeline plumbing check, not as a scientific result."
+)
+
+
+def _is_blank(value: Any) -> bool:
+    """Return ``True`` for ``None`` or a whitespace-only string."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    return False
+
+
+def result_method(payload: Any) -> str:
+    """Return the method that produced a ``/query`` payload.
+
+    Looks at the top-level ``method`` field first, then at ``metadata.method``.
+    Returns ``""`` when the backend did not report one (never raises, so the UI
+    can say the value is unavailable instead of guessing ``acwm``).
+    """
+    if not isinstance(payload, Mapping):
+        return ""
+    method = payload.get("method")
+    if not _is_blank(method):
+        return str(method).strip()
+    metadata = payload.get("metadata")
+    if isinstance(metadata, Mapping):
+        inner = metadata.get("method")
+        if not _is_blank(inner):
+            return str(inner).strip()
+    return ""
+
+
+def benchmark_integrity_warnings(payload: Mapping[str, Any]) -> List[str]:
+    """Return scientifically-honest warnings for a ``/benchmark`` payload.
+
+    Both the top-level flags and the ``metadata`` flags are inspected, because
+    the backend reports ``embedding_fallback`` / ``is_mock`` in both places.
+    The function never raises: ``None``, strings and other non-mappings simply
+    produce no warnings.
+    """
+    warnings: List[str] = []
+    if not isinstance(payload, Mapping):
+        return warnings
+    metadata = payload.get("metadata")
+    meta: Mapping[str, Any] = metadata if isinstance(metadata, Mapping) else {}
+
+    def flagged(key: str) -> bool:
+        try:
+            if bool(payload.get(key)):
+                return True
+            return bool(meta.get(key))
+        except Exception:  # noqa: BLE001 - exotic mappings must not raise
+            return False
+
+    if flagged("embedding_fallback"):
+        warnings.append(BENCHMARK_FALLBACK_WARNING)
+    if flagged("is_mock"):
+        warnings.append(BENCHMARK_MOCK_WARNING)
+    return warnings

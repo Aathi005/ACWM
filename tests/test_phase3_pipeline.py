@@ -250,7 +250,10 @@ def test_forced_compression_marks_over_budget(tmp_path: Any):
     chunks = _chunks()
     pipeline.initialize_retrieval(chunks)
 
+    # ``_env_file=None`` keeps the test hermetic: a developer's local .env
+    # (e.g. BUDGET_MIN_TOKENS=256) would otherwise outrank these kwargs.
     tight_settings = ACWMSettings(
+        _env_file=None,
         budget_min_tokens=8,
         budget_max_tokens=8,
         vector_store_path=str(tmp_path / "tight_store"),

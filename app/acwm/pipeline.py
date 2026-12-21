@@ -41,6 +41,7 @@ Strict Python 3.9.6: ``Optional``/``Any``/``Dict``/``List``/``Mapping`` from
 ``typing``; no PEP 604 unions; no lowercase builtin generics.
 """
 
+import time
 from typing import Any, Dict, List, Mapping, Optional
 
 from app.acwm.assembly import ContextAssembler
@@ -93,6 +94,17 @@ def _safe_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _positive_int(value: Any) -> Optional[int]:
+    """Return *value* when it is a positive integer, otherwise ``None``."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 1 else None
 
 
 def _index_size(obj: Any) -> int:
@@ -175,6 +187,7 @@ class ACWMPipeline:
 
         self.is_initialized: bool = False
         self._chunks_lookup: Dict[str, Any] = {}
+        self.index_timings: Dict[str, float] = {}
 
         logger.info(
             "ACWMPipeline ready (provider=%s, embedding_fallback=%s, pool=%d)",
@@ -229,7 +242,19 @@ class ACWMPipeline:
         Never raises: an empty corpus yields empty indexes and
         ``is_initialized=False``; embedding/FAISS failures degrade to a
         lexical-only (or empty) index so ``run`` stays usable.
+
+        Measured stage durations (ms) are stored on ``self.index_timings``:
+        ``embed_ms``, ``faiss_upsert_ms``, ``lexical_ms`` and the total
+        ``index_build_ms``. The empty-corpus path records zeros.
         """
+        index_started = time.perf_counter()
+        self.index_timings = {
+            "embed_ms": 0.0,
+            "faiss_upsert_ms": 0.0,
+            "lexical_ms": 0.0,
+            "index_build_ms": 0.0,
+        }
+
         try:
             chunk_list = [chunk for chunk in (chunks or [])]
         except TypeError:
@@ -247,14 +272,18 @@ class ACWMPipeline:
         texts = [str(_field(chunk, "text", "") or "") for chunk in chunk_list]
 
         embeddings = None
+        embed_started = time.perf_counter()
         try:
             embeddings = self.embedding_service.embed_texts(texts)
         except Exception as exc:  # noqa: BLE001 - degrade to lexical-only
             logger.warning(
                 "Embedding failed (%s); building a lexical-only index.", exc
             )
+        embed_ms = (time.perf_counter() - embed_started) * 1000.0
 
+        faiss_ms = 0.0
         if embeddings is not None:
+            faiss_started = time.perf_counter()
             try:
                 self.vector_retriever.build_from_chunks(chunk_list, embeddings)
             except Exception as exc:  # noqa: BLE001 - try a width-correct rebuild
@@ -264,11 +293,21 @@ class ACWMPipeline:
                     exc,
                 )
                 self._rebuild_vector_retriever(embeddings, chunk_list)
+            faiss_ms = (time.perf_counter() - faiss_started) * 1000.0
 
+        lexical_started = time.perf_counter()
         try:
             self.lexical_retriever.build_index(chunk_list)
         except Exception as exc:  # noqa: BLE001 - lexical retrieval is optional
             logger.warning("Lexical index build failed (%s).", exc)
+        lexical_ms = (time.perf_counter() - lexical_started) * 1000.0
+
+        self.index_timings = {
+            "embed_ms": float(embed_ms),
+            "faiss_upsert_ms": float(faiss_ms),
+            "lexical_ms": float(lexical_ms),
+            "index_build_ms": float((time.perf_counter() - index_started) * 1000.0),
+        }
 
         self.is_initialized = True
         logger.info(
@@ -338,8 +377,16 @@ class ACWMPipeline:
         query: str,
         chunks_lookup: Mapping[str, Chunk],
         skip_generation: bool = False,
+        budget_override: Optional[int] = None,
+        candidate_pool_size: Optional[int] = None,
     ) -> PipelineResult:
-        """Execute all eight ACWM stages and return a ``PipelineResult``."""
+        """Execute all eight ACWM stages and return a ``PipelineResult``.
+
+        ``budget_override`` / ``candidate_pool_size`` are experimental per-call
+        overrides (positive integers only). They never mutate the configured
+        pipeline state and are recorded in ``metadata``; when omitted the run
+        matches the default adaptive behaviour.
+        """
         timer = PipelineTimer()
         query_text = self._coerce_query(query)
         lookup = self._merged_lookup(chunks_lookup)
@@ -350,10 +397,30 @@ class ACWMPipeline:
 
         with timer.time("adaptive_context_budget"):
             budget_estimate = self._estimate_budget(analysis, query_text)
+
+        effective_budget_override = _positive_int(budget_override)
+        budget_overridden = False
+        original_budget_tokens: Optional[int] = None
+        if effective_budget_override is not None:
+            original_budget_tokens = max(1, _safe_int(budget_estimate.budget_tokens, 1))
+            budget_estimate = BudgetEstimate(
+                budget_tokens=effective_budget_override,
+                budget_min=budget_estimate.budget_min,
+                budget_max=budget_estimate.budget_max,
+                adjustment=budget_estimate.adjustment,
+                reason="experimental budget override: {override} (estimated {estimated})".format(
+                    override=effective_budget_override,
+                    estimated=original_budget_tokens,
+                ),
+            )
+            budget_overridden = True
         budget_tokens = max(1, _safe_int(budget_estimate.budget_tokens, 1))
 
+        effective_pool_override = _positive_int(candidate_pool_size)
         with timer.time("over_provisioned_retrieval"):
-            candidates = self._retrieve_candidates(query_text, lookup)
+            candidates = self._retrieve_candidates(
+                query_text, lookup, pool_size=effective_pool_override
+            )
 
         with timer.time("hybrid_relevance_ranking"):
             scored_passages = self._score_candidates(candidates, query_text)
@@ -388,6 +455,10 @@ class ACWMPipeline:
             over_budget=over_budget,
             skip_generation=bool(skip_generation),
             answer=answer,
+            budget_overridden=budget_overridden,
+            budget_override=effective_budget_override,
+            budget_estimate_budget_tokens=original_budget_tokens,
+            candidate_pool_override=effective_pool_override,
         )
 
         result = PipelineResult(
@@ -472,14 +543,26 @@ class ACWMPipeline:
             logger.warning("Budget estimation failed (%s); using B_min.", exc)
             return _fallback_budget(self.settings)
 
-    def _retrieve_candidates(self, query_text: str, lookup: Mapping[str, Any]) -> List[Any]:
+    def _retrieve_candidates(
+        self,
+        query_text: str,
+        lookup: Mapping[str, Any],
+        pool_size: Optional[int] = None,
+    ) -> List[Any]:
         if not lookup:
             return []
         try:
             # ``CandidateRetriever`` already caps ``k`` at the index size and
             # returns ``[]`` for empty indexes, so no local gate is applied here
             # (that keeps injected/overridden retrievers working in tests).
-            return list(self.candidate_retriever.retrieve_candidates(query_text, lookup))
+            if pool_size is None:
+                # Keep the exact 2-argument call for existing callers/doubles.
+                return list(self.candidate_retriever.retrieve_candidates(query_text, lookup))
+            return list(
+                self.candidate_retriever.retrieve_candidates(
+                    query_text, lookup, pool_size=pool_size
+                )
+            )
         except Exception as exc:  # noqa: BLE001 - no candidates rather than a crash
             logger.warning("Candidate retrieval failed (%s); using no candidates.", exc)
             return []
@@ -638,10 +721,14 @@ class ACWMPipeline:
         over_budget: bool,
         skip_generation: bool,
         answer: Optional[Answer],
+        budget_overridden: bool = False,
+        budget_override: Optional[int] = None,
+        budget_estimate_budget_tokens: Optional[int] = None,
+        candidate_pool_override: Optional[int] = None,
     ) -> Dict[str, Any]:
         query_type = getattr(analysis, "query_type", QueryType.FACTUAL)
         query_type_value = getattr(query_type, "value", str(query_type))
-        return {
+        metadata: Dict[str, Any] = {
             "candidate_count": len(candidates),
             "selected_count": len(selection.selected_passages),
             "context_passage_count": len(assembled.passages),
@@ -667,4 +754,13 @@ class ACWMPipeline:
             "retrieval_initialized": bool(self.is_initialized),
             "skip_generation": bool(skip_generation),
             "generated": answer is not None,
+            # Experimental per-query overrides are always reported honestly.
+            "budget_overridden": bool(budget_overridden),
         }
+        if budget_override is not None:
+            metadata["budget_override"] = int(budget_override)
+        if budget_estimate_budget_tokens is not None:
+            metadata["budget_estimate_budget_tokens"] = int(budget_estimate_budget_tokens)
+        if candidate_pool_override is not None:
+            metadata["candidate_pool_override"] = int(candidate_pool_override)
+        return metadata

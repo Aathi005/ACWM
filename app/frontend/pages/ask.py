@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
+from html import escape as _escape_html
 from pathlib import Path
-from typing import Any, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(_PROJECT_ROOT) not in sys.path:
@@ -12,17 +15,31 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app.frontend.client import ACWMClient, get_client  # noqa: E402
-from app.frontend.components.charts import stage_latency_figure  # noqa: E402
+from app.frontend.client import ACWMClient, get_client, result_method  # noqa: E402
+from app.frontend.components.charts import (  # noqa: E402
+    ACWM_STAGES,
+    METHOD_LABELS,
+    stage_latency_figure,
+)
 from app.frontend.components.layout import (  # noqa: E402
+    METHOD_DESCRIPTIONS,
+    method_display_label,
+    method_spec,
+    method_stage_flags,
     render_error,
     render_method_notice,
     render_mock_badge,
     render_page_header,
+    render_page_link,
 )
 from app.frontend.components.status import render_offline_banner  # noqa: E402
+from app.frontend.components.trace import (  # noqa: E402
+    LAST_QUERY_KEY,
+    query_latency_ms,
+    record_trace_in_session,
+)
 
-#: Methods understood by the backend (only ACWM is wired in Phase 5).
+#: Methods the Phase-6 backend executes live (ACWM plus the four baselines).
 METHOD_OPTIONS: Tuple[str, ...] = (
     "acwm",
     "fixed_topk",
@@ -31,19 +48,35 @@ METHOD_OPTIONS: Tuple[str, ...] = (
     "fixed_compression",
 )
 
-LAST_QUERY_KEY = "acwm_last_query"
+#: Session-state key shared by the question box and the probe-query buttons.
+QUESTION_KEY = "acwm_ask_question"
 
-_KNOWN_SOURCE_KEYS = (
-    "doc_filename",
-    "filename",
-    "source",
-    "title",
-    "page_num",
-    "chunk_id",
-    "text",
-    "snippet",
-    "content",
+#: Optional starter questions (generic prompts, not benchmark answers).
+PROBE_QUERIES: Tuple[Tuple[str, str], ...] = (
+    ("Dataset", "What dataset was used for the evaluation?"),
+    ("Summarize", "Summarize the main contributions of the indexed documents."),
+    ("Compare", "Compare the methods or approaches described in the documents."),
 )
+
+#: Compact labels for the 8-stage pipeline ribbon, in order.
+_RIBBON_STAGES: Tuple[str, ...] = (
+    "Query analysis",
+    "Adaptive budget",
+    "Retrieval",
+    "Hybrid ranking",
+    "MMR selection",
+    "Budget check",
+    "Compression",
+    "Assembly & answer",
+)
+
+_BULLET_RE = re.compile(r"^\s*(?:[-*•])\s+(.*)$")
+_NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s+(.*)$")
+_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.*)$")
+_CODE_RE = re.compile(r"`([^`]+)`")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
+_BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
 
 
 def _text(value: Any, fallback: str = "?") -> str:
@@ -59,52 +92,585 @@ def _as_mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _number(value: Any) -> Optional[float]:
+    """Return *value* as a float, or ``None`` when it is not numeric."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _method_key(method: Any) -> str:
+    """Return a normalized method key (``"acwm"`` when blank)."""
+    return str(method or "").strip().lower() or "acwm"
+
+
+def _method_label(method: Any) -> str:
+    """Return a compact display label for *method* (never empty)."""
+    key = _method_key(method)
+    return METHOD_LABELS.get(key) or method_display_label(key)
+
+
+def _load_settings(client: ACWMClient) -> Optional[Mapping[str, Any]]:
+    """Fetch ``GET /settings`` defensively; ``None`` when unavailable."""
+    getter = getattr(client, "get_settings", None)
+    if not callable(getter):
+        return None
+    try:
+        result = getter()
+    except Exception:  # noqa: BLE001 - a fake/offline client must not crash the page
+        return None
+    if result is None or not getattr(result, "ok", False):
+        return None
+    data = getattr(result, "data", None)
+    return data if isinstance(data, Mapping) else None
+
+
+# ── Safe mini Markdown for the answer card ──────────────────────────
+def _inline_html(escaped: str) -> str:
+    """Apply a tiny, safe inline Markdown subset to already-escaped text."""
+    codes: List[str] = []
+
+    def keep_code(match: "re.Match[str]") -> str:
+        codes.append("<code>" + match.group(1) + "</code>")
+        return "\x00{0}\x00".format(len(codes) - 1)
+
+    text = _CODE_RE.sub(keep_code, escaped)
+    text = _LINK_RE.sub(
+        lambda m: (
+            '<a href="{url}" target="_blank" rel="noopener noreferrer">'
+            "{label}</a>"
+        ).format(url=m.group(2), label=m.group(1)),
+        text,
+    )
+    text = _BOLD_RE.sub(lambda m: "<strong>" + m.group(1) + "</strong>", text)
+    text = _ITALIC_RE.sub(lambda m: "<em>" + m.group(1) + "</em>", text)
+    for index, code in enumerate(codes):
+        text = text.replace("\x00{0}\x00".format(index), code)
+    return text
+
+
+def _mini_markdown(text: Any) -> str:
+    """Render paragraphs, lists, headings and basic inline styling safely.
+
+    Everything is HTML-escaped first, so text from the backend or the LLM can
+    never inject markup.  Unknown Markdown syntax simply stays as plain text.
+    """
+    raw = "" if text is None else str(text)
+    parts: List[str] = []
+    paragraph: List[str] = []
+    list_kind: Optional[str] = None
+
+    def flush_paragraph() -> None:
+        if paragraph:
+            parts.append("<p>" + "<br>".join(paragraph) + "</p>")
+            paragraph.clear()
+
+    def close_list() -> None:
+        nonlocal list_kind
+        if list_kind:
+            parts.append("</{0}>".format(list_kind))
+            list_kind = None
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            flush_paragraph()
+            close_list()
+            continue
+
+        heading = _HEADING_RE.match(line)
+        if heading:
+            flush_paragraph()
+            close_list()
+            parts.append(
+                '<div class="acwm-answer-h">'
+                + _inline_html(_escape_html(heading.group(1).strip()))
+                + "</div>"
+            )
+            continue
+
+        bullet = _BULLET_RE.match(line)
+        numbered = _NUMBERED_RE.match(line)
+        kind = "ul" if bullet else ("ol" if numbered else None)
+        if kind is not None:
+            flush_paragraph()
+            if list_kind != kind:
+                close_list()
+                list_kind = kind
+                parts.append("<{0}>".format(kind))
+            content = (bullet or numbered).group(1)
+            parts.append("<li>" + _inline_html(_escape_html(content)) + "</li>")
+            continue
+
+        close_list()
+        paragraph.append(_inline_html(_escape_html(stripped)))
+
+    flush_paragraph()
+    close_list()
+    rendered = "".join(parts)
+    return rendered if rendered.strip() else "<p></p>"
+
+
+# ── HTML fragments ─────────────────────────────────────────────────
+def _chip(label: str, variant: str = "") -> str:
+    """Return a styled chip span; *label* is escaped."""
+    classes = "acwm-chip" + (" acwm-chip-" + variant if variant else "")
+    return '<span class="{cls}">{label}</span>'.format(
+        cls=classes, label=_escape_html(str(label))
+    )
+
+
+def _chips_row(chips: Sequence[str]) -> str:
+    """Wrap pre-rendered chip spans in a flex row."""
+    return '<div class="acwm-chip-row">' + "".join(chips) + "</div>"
+
+
+def _answer_card_html(
+    answer: Any, payload: Mapping[str, Any], flags: Mapping[str, bool]
+) -> str:
+    """Build the answer hero card with method and query chips."""
+    method = result_method(payload)
+    analysis = _as_mapping(payload.get("query_analysis"))
+    chips: List[str] = [_chip(_method_label(method), "method")]
+    if analysis.get("query_type"):
+        chips.append(_chip("Query type: {value}".format(value=_text(analysis.get("query_type")))))
+    if flags.get("query_analysis_display_only"):
+        chips.append(_chip("query analysis: diagnostic only", "dim"))
+    context_tokens = payload.get("context_tokens")
+    if context_tokens is not None:
+        chips.append(_chip("{value} tokens".format(value=_text(context_tokens))))
+
+    return (
+        '<div class="acwm-answer-card">'
+        '<div class="acwm-answer-top">' + "".join(chips) + "</div>"
+        '<div class="acwm-answer-body">' + _mini_markdown(answer) + "</div></div>"
+    )
+
+
+def _usage_html(
+    budget: Mapping[str, Any],
+    context_tokens: Any,
+    budget_reported: bool,
+) -> Optional[str]:
+    """Return a budget-usage progress bar derived from measured values only."""
+    if not budget_reported:
+        return None
+    budget_tokens = _number(budget.get("budget_tokens"))
+    actual = _number(context_tokens)
+    if budget_tokens is None or actual is None or budget_tokens <= 0:
+        return None
+    percentage = max(0.0, min(100.0, (actual / budget_tokens) * 100.0))
+    over = actual > budget_tokens
+    fill_class = "acwm-usage-fill acwm-usage-over" if over else "acwm-usage-fill"
+    note = "context exceeds B(q)" if over else "within B(q)"
+    return (
+        '<div class="acwm-usage">'
+        '<div class="acwm-usage-head">'
+        "<span>Context usage vs adaptive budget</span>"
+        "<span><strong>{actual:g} / {budget:g}</strong> tokens · "
+        "{pct:.0f}% ({note})</span>"
+        "</div>"
+        '<div class="acwm-usage-track">'
+        '<div class="{cls}" style="width: {pct:.1f}%"></div>'
+        "</div>"
+        "</div>"
+    ).format(
+        actual=actual,
+        budget=budget_tokens,
+        pct=percentage,
+        cls=fill_class,
+        note=note,
+    )
+
+
+def _stage_states(
+    flags: Mapping[str, bool],
+    compression: Mapping[str, Any],
+) -> List[str]:
+    """Return the ribbon state of each ACWM stage for the executed method.
+
+    ``active`` means the stage ran; ``standby`` means the stage belongs to the
+    method but was not triggered (or is diagnostic only); ``off`` means the
+    method does not use that stage at all.
+    """
+    adaptive = bool(flags.get("uses_adaptive_budget"))
+    compression_used = bool(flags.get("uses_compression"))
+    compression_ran = compression_used and bool(compression.get("was_compressed"))
+    return [
+        "standby" if flags.get("query_analysis_display_only") else "active",
+        "active" if adaptive else "off",
+        "active",
+        "active" if flags.get("uses_hybrid_ranking") else "off",
+        "active" if flags.get("uses_mmr") else "off",
+        "active" if adaptive else "off",
+        "active" if compression_ran else ("standby" if compression_used else "off"),
+        "active",
+    ]
+
+
+def render_stage_ribbon(
+    flags: Mapping[str, bool],
+    compression: Mapping[str, Any],
+) -> None:
+    """Render the 8-stage pipeline ribbon for the executed method."""
+    states = _stage_states(flags, compression)
+    steps: List[str] = []
+    for index, (label, state) in enumerate(zip(_RIBBON_STAGES, states), 1):
+        steps.append(
+            '<div class="acwm-ribbon-step acwm-step-{state}">'
+            '<span class="acwm-ribbon-num">{index}</span>'
+            '<span class="acwm-ribbon-label">{label}</span>'
+            "</div>".format(
+                state=state,
+                index=index,
+                label=_escape_html(label),
+            )
+        )
+    legend = (
+        '<div class="acwm-ribbon-legend">'
+        '<span><span class="acwm-legend-dot acwm-legend-active"></span>ran for this query</span>'
+        '<span><span class="acwm-legend-dot acwm-legend-standby"></span>available, not triggered / diagnostic</span>'
+        '<span><span class="acwm-legend-dot acwm-legend-off"></span>not used by this method</span>'
+        "</div>"
+    )
+    st.markdown(
+        '<div class="acwm-ribbon">' + "".join(steps) + "</div>" + legend,
+        unsafe_allow_html=True,
+    )
+
+
+def _analysis_chips(
+    analysis: Mapping[str, Any],
+    display_only: bool,
+) -> List[str]:
+    """Return chips for the query-analysis fields the backend reported."""
+    chips: List[str] = []
+    specs: Tuple[Tuple[str, str], ...] = (
+        ("Complexity", "complexity_score"),
+        ("Confidence", "confidence"),
+        ("Estimated passages", "estimated_passages"),
+    )
+    for label, key in specs:
+        value = analysis.get(key)
+        if value is not None:
+            chips.append(_chip("{label}: {value}".format(label=label, value=_text(value))))
+    if analysis.get("evidence_requirement"):
+        chips.append(
+            _chip(
+                "Evidence: {value}".format(
+                    value=_text(analysis.get("evidence_requirement"))
+                ),
+                "dim" if display_only else "",
+            )
+        )
+    return chips
+
+
+def _compression_chips(
+    compression: Mapping[str, Any], flags: Mapping[str, bool]
+) -> List[str]:
+    """Return chips describing the compression stage outcome, if the method uses it."""
+    if not flags.get("uses_compression"):
+        return []
+    if not compression.get("was_compressed"):
+        return [_chip("Context fit within B(q) — compression not triggered")]
+
+    chips: List[str] = [_chip("Context compressed", "warn")]
+    original = compression.get("original_tokens")
+    compressed = compression.get("compressed_tokens")
+    if original is not None and compressed is not None:
+        chips.append(
+            _chip(
+                "{orig} → {comp} tokens".format(
+                    orig=_text(original), comp=_text(compressed)
+                )
+            )
+        )
+    ratio = _number(compression.get("compression_ratio"))
+    if ratio is not None:
+        chips.append(_chip("ratio {value:.3f}".format(value=ratio)))
+    elif compression.get("compression_ratio") is not None:
+        chips.append(
+            _chip(
+                "ratio {value}".format(
+                    value=_text(compression.get("compression_ratio"))
+                )
+            )
+        )
+    if compression.get("retained_sentences") is not None:
+        chips.append(
+            _chip(
+                "retained {value} sentences".format(
+                    value=_text(compression.get("retained_sentences"))
+                )
+            )
+        )
+    if compression.get("removed_count") is not None:
+        chips.append(
+            _chip(
+                "removed {value} sentences".format(
+                    value=_text(compression.get("removed_count"))
+                )
+            )
+        )
+    return chips
+
+
+# ── Sources ────────────────────────────────────────────────────────
+def _source_card_html(index: int, source: Any) -> str:
+    """Render one source entry as an expandable citation card."""
+    number = '<span class="acwm-source-num">{index}</span>'.format(index=index)
+    if not isinstance(source, Mapping):
+        return (
+            '<div class="acwm-source-card">'
+            '<div class="acwm-source-raw">'
+            + number
+            + " "
+            + _escape_html(str(source))
+            + "</div>"
+            "</div>"
+        )
+
+    label = (
+        source.get("doc_filename")
+        or source.get("filename")
+        or source.get("source")
+        or source.get("title")
+        or "Source {index}".format(index=index)
+    )
+    meta: List[str] = []
+    if source.get("page_num") is not None:
+        meta.append(
+            '<span class="acwm-source-chip">Page {page}</span>'.format(
+                page=_escape_html(str(source.get("page_num")))
+            )
+        )
+    if source.get("chunk_id"):
+        meta.append(
+            '<span class="acwm-source-chip">Chunk {chunk}</span>'.format(
+                chunk=_escape_html(str(source.get("chunk_id")))
+            )
+        )
+
+    snippet = source.get("text") or source.get("snippet") or source.get("content")
+    if snippet:
+        body = (
+            '<div class="acwm-source-text">' + _mini_markdown(snippet) + "</div>"
+        )
+    else:
+        body = ""
+
+    meta_row = (
+        '<div class="acwm-source-meta">' + "".join(meta) + "</div>" if meta else ""
+    )
+    return (
+        '<details class="acwm-source-card">'
+        "<summary>"
+        + number
+        + '<span class="acwm-source-name">'
+        + _escape_html(str(label))
+        + "</span>"
+        "</summary>"
+        + meta_row
+        + body
+        + "</details>"
+    )
+
+
+def _count_label(count: int, noun: str) -> str:
+    """Return ``"1 source"`` / ``"3 sources"``."""
+    return "{0} {1}".format(count, noun if count == 1 else noun + "s")
+
+
 def render_sources(sources: Any) -> None:
-    """Render answer sources defensively (entries may use arbitrary keys)."""
+    """Render answer sources defensively as expandable citation cards."""
     st.subheader("Sources")
     if not isinstance(sources, (list, tuple)) or not sources:
         st.caption("The backend returned no source references for this answer.")
         return
 
-    for index, source in enumerate(sources, 1):
-        with st.expander("Source {index}".format(index=index)):
-            if not isinstance(source, Mapping):
-                st.write(str(source))
-                continue
+    st.caption(
+        "{count} cited in the answer. Select a card to read its excerpt.".format(
+            count=_count_label(len(sources), "source")
+        )
+    )
+    cards = [
+        _source_card_html(index, source)
+        for index, source in enumerate(sources, 1)
+    ]
+    st.markdown(
+        '<div class="acwm-source-list">' + "".join(cards) + "</div>",
+        unsafe_allow_html=True,
+    )
 
-            label = (
-                source.get("doc_filename")
-                or source.get("filename")
-                or source.get("source")
-                or source.get("title")
+
+def _ordered_passages(
+    passages: Any,
+    passage_ids: Any,
+) -> List[Mapping[str, Any]]:
+    """Return assembled passages in ``assembled_passage_ids`` order when given."""
+    rows = (
+        [row for row in passages if isinstance(row, Mapping)]
+        if isinstance(passages, (list, tuple))
+        else []
+    )
+    if not isinstance(passage_ids, (list, tuple)) or not passage_ids:
+        return rows
+    by_id: Dict[str, Mapping[str, Any]] = {}
+    for row in rows:
+        chunk_id = row.get("chunk_id")
+        if chunk_id is not None and str(chunk_id) not in by_id:
+            by_id[str(chunk_id)] = row
+    ordered: List[Mapping[str, Any]] = []
+    for raw_id in passage_ids:
+        row = by_id.get(str(raw_id))
+        if row is not None and row not in ordered:
+            ordered.append(row)
+    return ordered or rows
+
+
+def render_evidence_passages(payload: Mapping[str, Any]) -> None:
+    """Show the assembled context passages when the backend cited no sources."""
+    sources = payload.get("sources")
+    if isinstance(sources, (list, tuple)) and sources:
+        return
+    rows = _ordered_passages(
+        payload.get("assembled_passages"), payload.get("assembled_passage_ids")
+    )
+    if not rows:
+        return
+    st.subheader("Evidence passages")
+    st.caption(
+        "The backend returned no explicit source citations; these {count} are "
+        "the final assembled context in Stage-8 document order.".format(
+            count=_count_label(len(rows), "passage")
+        )
+    )
+    cards = [_source_card_html(index, row) for index, row in enumerate(rows, 1)]
+    st.markdown(
+        '<div class="acwm-source-list">' + "".join(cards) + "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ── Method provenance ──────────────────────────────────────────────
+def _unused_stages(flags: Mapping[str, bool]) -> List[str]:
+    """Return the ACWM stages this method does not use, for an honest caption."""
+    unused: List[str] = []
+    if not flags.get("uses_adaptive_budget"):
+        unused.append("adaptive context budget (Stage 2)")
+    if not flags.get("uses_hybrid_ranking"):
+        unused.append("hybrid relevance ranking (Stage 4)")
+    if not flags.get("uses_mmr"):
+        unused.append("MMR diversity selection (Stage 5)")
+    if not flags.get("uses_compression"):
+        unused.append("conditional extractive compression (Stage 7)")
+    return unused
+
+
+def render_method_provenance(payload: Mapping[str, Any]) -> Dict[str, bool]:
+    """Render which method executed and which ACWM stages it skipped.
+
+    Returns the stage flags so the rest of the page labels diagnostics
+    correctly.  Nothing is inferred beyond what the backend metadata states.
+    """
+    method = result_method(payload)
+    metadata = _as_mapping(payload.get("metadata"))
+    flags = method_stage_flags(metadata, method)
+    label = _method_label(method)
+
+    st.caption("Executed method: **{label}**".format(label=label))
+
+    parts: List[str] = []
+    if method and method != "acwm":
+        unused = _unused_stages(flags)
+        if unused:
+            parts.append(
+                "Runs live on the same corpus but does not use: {stages}.".format(
+                    stages=", ".join(unused)
+                )
             )
-            if label:
-                st.markdown("**{label}**".format(label=str(label)))
-            if source.get("page_num") is not None:
-                st.caption("Page {page}".format(page=source.get("page_num")))
-            if source.get("chunk_id"):
-                st.caption("Chunk {chunk}".format(chunk=source.get("chunk_id")))
-
-            snippet = source.get("text") or source.get("snippet") or source.get("content")
-            if snippet:
-                st.write(str(snippet))
-
-            extra = {
-                key: value
-                for key, value in source.items()
-                if key not in _KNOWN_SOURCE_KEYS
-            }
-            if extra:
-                st.write(extra)
+    if flags.get("query_analysis_display_only"):
+        parts.append(
+            "Query analysis is display-only for this method and did not select "
+            "its context."
+        )
+    if parts:
+        st.caption(" ".join(parts))
+    return flags
 
 
+# ── Execution trace bar ────────────────────────────────────────────
+def _trace_bar_html(payload: Mapping[str, Any], flags: Mapping[str, bool]) -> str:
+    """Return the compact measured execution-trace strip for one result."""
+    analysis = _as_mapping(payload.get("query_analysis"))
+    budget = _as_mapping(payload.get("budget_estimate"))
+    compression = _as_mapping(payload.get("compression"))
+
+    intent = _text(analysis.get("query_type"), "—")
+
+    if flags.get("uses_adaptive_budget"):
+        budget_number = _number(budget.get("budget_tokens"))
+        if budget_number is None:
+            allocated = "—"
+        else:
+            allocated = "{0} tok".format(int(round(budget_number)))
+    else:
+        allocated = "n/a"
+
+    context_text = _text(payload.get("context_tokens"), "—")
+    used_tokens = "—" if context_text == "—" else "{0} tok".format(context_text)
+
+    if flags.get("uses_compression"):
+        triggered = "Yes" if compression.get("was_compressed") else "No"
+    else:
+        triggered = "n/a"
+
+    latency = query_latency_ms(payload)
+    total_latency = "—" if latency is None else "{0:.1f} ms".format(latency)
+
+    items: List[Tuple[str, str]] = [
+        ("Intent", intent),
+        ("Allocated B(q)", allocated),
+        ("Used Tokens", used_tokens),
+        ("Compression Triggered", triggered),
+        ("Total Latency", total_latency),
+    ]
+
+    pills = "".join(
+        '<span class="acwm-trace-item">'
+        '<span class="acwm-trace-key">{key}</span>'
+        '<span class="acwm-trace-val">{value}</span>'
+        "</span>".format(key=_escape_html(key), value=_escape_html(value))
+        for key, value in items
+    )
+    return '<div class="acwm-trace-bar">{pills}</div>'.format(pills=pills)
+
+
+def _render_trace_json(payload: Mapping[str, Any]) -> None:
+    """Offer the raw query trace as copyable JSON inside an expander."""
+    with st.expander("Copy Trace JSON", expanded=False):
+        st.code(
+            json.dumps(payload, indent=2, sort_keys=True, default=str),
+            language="json",
+        )
+
+
+# ── Result rendering ───────────────────────────────────────────────
 def render_query_result(payload: Mapping[str, Any]) -> None:
     """Render a ``/query`` response payload."""
     analysis = _as_mapping(payload.get("query_analysis"))
     budget = _as_mapping(payload.get("budget_estimate"))
     compression = _as_mapping(payload.get("compression"))
+    metadata = _as_mapping(payload.get("metadata"))
 
     render_mock_badge(bool(payload.get("is_mock")))
+    flags = render_method_provenance(payload)
+
+    st.markdown(_trace_bar_html(payload, flags), unsafe_allow_html=True)
 
     st.subheader("Answer")
     answer = payload.get("answer")
@@ -114,76 +680,312 @@ def render_query_result(payload: Mapping[str, Any]) -> None:
             "configured provider reported itself unavailable."
         )
     else:
-        st.markdown(str(answer))
+        st.markdown(
+            _answer_card_html(answer, payload, flags), unsafe_allow_html=True
+        )
 
-    columns = st.columns(4)
-    columns[0].metric("Query type", _text(analysis.get("query_type")))
-    columns[1].metric("Budget (tokens)", _text(budget.get("budget_tokens"), "—"))
-    columns[2].metric("Context tokens", _text(payload.get("context_tokens"), "0"))
-    columns[3].metric(
-        "Compression", "Applied" if compression.get("was_compressed") else "Skipped"
+    # Only metrics the executed method actually uses are presented as results;
+    # everything else is labelled as a diagnostic.
+    budget_reported = metadata.get("budget_estimate_available") is not False
+    budget_value = (
+        _text(budget.get("budget_tokens"), "—") if budget_reported else "—"
     )
+    metrics: List[Tuple[str, str]] = [
+        (
+            "Query type"
+            if not flags.get("query_analysis_display_only")
+            else "Query type (diagnostic)",
+            _text(analysis.get("query_type")),
+        )
+    ]
+    if flags.get("uses_adaptive_budget"):
+        metrics.append(("Budget (tokens)", budget_value))
+    else:
+        metrics.append(("Budget (diagnostic only)", budget_value))
+    metrics.append(("Context tokens", _text(payload.get("context_tokens"), "—")))
+    if flags.get("uses_compression"):
+        metrics.append(
+            (
+                "Compression",
+                "Applied" if compression.get("was_compressed") else "Skipped",
+            )
+        )
 
-    if budget.get("reason"):
-        st.caption("Budget rationale: {reason}".format(reason=str(budget.get("reason"))))
+    columns = st.columns(len(metrics))
+    for column, (label, value) in zip(columns, metrics):
+        column.metric(label, value)
+
+    usage = _usage_html(
+        budget,
+        payload.get("context_tokens"),
+        budget_reported and bool(flags.get("uses_adaptive_budget")),
+    )
+    if usage:
+        st.markdown(usage, unsafe_allow_html=True)
+
+    if not flags.get("uses_adaptive_budget"):
+        st.caption("Budget B(q) is diagnostic only (not used by this method).")
+    elif budget.get("reason"):
+        st.caption(
+            "Budget rationale: {reason}".format(reason=str(budget.get("reason")))
+        )
+
+    if not flags.get("uses_compression"):
+        st.caption("This method does not use conditional extractive compression.")
+
+    st.caption(
+        "Executed pipeline — solid = ran, dashed amber = available but not "
+        "triggered (or diagnostic), faded = not used by this method."
+    )
+    render_stage_ribbon(flags, compression)
+
+    detail_chips = _analysis_chips(
+        analysis, bool(flags.get("query_analysis_display_only"))
+    )
+    detail_chips.extend(_compression_chips(compression, flags))
+    if detail_chips:
+        st.markdown(_chips_row(detail_chips), unsafe_allow_html=True)
 
     st.subheader("Stage latencies")
     timing = payload.get("timing")
-    st.plotly_chart(
-        stage_latency_figure(timing if isinstance(timing, Mapping) else {}),
-        use_container_width=True,
+    has_stage_timing = isinstance(timing, Mapping) and any(
+        key in timing for key in ACWM_STAGES
     )
+    if has_stage_timing:
+        st.plotly_chart(
+            stage_latency_figure(timing),
+            use_container_width=True,
+        )
+    else:
+        st.caption(
+            "Per-stage timings are reported for ACWM only; this method reports a "
+            "single total latency."
+        )
+        total_ms = query_latency_ms(payload)
+        if total_ms is None:
+            st.caption("The backend did not report a latency for this method.")
+        else:
+            st.metric(
+                "Total method latency (ms)", "{value:.1f}".format(value=total_ms)
+            )
 
     st.divider()
     render_sources(payload.get("sources"))
+    render_evidence_passages(payload)
+    _render_trace_json(payload)
+    render_page_link("pages/inspection.py", "Inspect Pipeline Trace →")
 
-    st.caption(
-        "Open the Inspection page for the candidate rankings, MMR selection and "
-        "the final assembled context."
+
+# ── Composer ───────────────────────────────────────────────────────
+def render_method_hint(
+    method: str,
+    settings: Optional[Mapping[str, Any]] = None,
+    health: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """Render the selected method's description and live specification."""
+    key = _method_key(method)
+    description = METHOD_DESCRIPTIONS.get(key)
+    if description is None:
+        return
+    title = method_display_label(key)
+    spec = method_spec(key, settings=settings, health=health)
+    spec_html = (
+        '<div class="acwm-method-spec">{spec}</div>'.format(spec=_escape_html(spec))
+        if spec
+        else ""
     )
+    st.markdown(
+        '<div class="acwm-method-hint">'
+        "<div>"
+        '<div class="acwm-method-hint-title">{title}</div>'
+        '<div class="acwm-method-hint-desc">{description}</div>'
+        "{spec}"
+        "</div></div>".format(
+            title=_escape_html(title),
+            description=_escape_html(description),
+            spec=spec_html,
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def _render_probe_queries() -> None:
+    """Render starter question buttons that fill the question box."""
+    with st.expander("Probe Queries", expanded=False):
+        st.caption(
+            "Generic starter questions. They only fill the question box; nothing "
+            "runs until you submit the query."
+        )
+        columns = st.columns(len(PROBE_QUERIES))
+        for index, (label, prompt) in enumerate(PROBE_QUERIES):
+            if columns[index].button(
+                label,
+                key="acwm_probe_query_{index}".format(index=index),
+                help=prompt,
+                use_container_width=True,
+            ):
+                st.session_state[QUESTION_KEY] = prompt
+                st.rerun()
+
+
+def _render_readiness_strip(health: Mapping[str, Any]) -> None:
+    """Show corpus readiness (indexed documents / chunks) before asking."""
+    documents = health.get("documents_indexed")
+    chunks = health.get("total_chunks")
+    try:
+        document_count = int(documents) if documents is not None else 0
+    except (TypeError, ValueError):
+        document_count = 0
+    try:
+        chunk_count = int(chunks) if chunks is not None else 0
+    except (TypeError, ValueError):
+        chunk_count = 0
+
+    ready = document_count > 0
+    if not ready:
+        docs_text = "0 docs"
+        chunks_text = "0 chunks"
+    else:
+        docs_text = "{0} {1}".format(
+            document_count, "doc" if document_count == 1 else "docs"
+        )
+        chunks_text = "{0} {1}".format(
+            chunk_count, "chunk" if chunk_count == 1 else "chunks"
+        )
+    state_text = "Ready" if ready else "Empty"
+    text = "Active Corpus: {docs} · {chunks} · {state}".format(
+        docs=docs_text, chunks=chunks_text, state=state_text
+    )
+    st.markdown(
+        '<div class="acwm-readiness-strip">{text}</div>'.format(
+            text=_escape_html(text)
+        ),
+        unsafe_allow_html=True,
+    )
+    if not ready:
+        st.caption(
+            "Upload a document on the Documents page to activate the corpus."
+        )
+
+
+def _settings_positive_int(
+    settings: Optional[Mapping[str, Any]],
+    keys: Tuple[str, ...],
+    default: int,
+) -> int:
+    """Return the first positive reported setting among *keys*, else *default*."""
+    data = _as_mapping(settings)
+    for key in keys:
+        number = _number(data.get(key))
+        if number is not None and number > 0:
+            return int(round(number))
+    return default
 
 
 def render(client: ACWMClient) -> None:
     """Render the ask page."""
     render_page_header(
         "Ask questions",
-        "Run a question through the ACWM pipeline and inspect the grounded answer.",
+        "Ask a question, watch the pipeline budget and compress its evidence, "
+        "then inspect the grounded answer and citations.",
     )
 
+    health_data: Mapping[str, Any] = {}
     health_result = client.health()
-    offline = not health_result.ok
-    if offline:
+    if not health_result.ok:
         render_offline_banner(health_result)
     else:
-        health = health_result.data if isinstance(health_result.data, Mapping) else {}
-        if int(health.get("documents_indexed") or 0) <= 0:
-            st.info(
-                "No documents are indexed yet. Upload a document on the Documents "
-                "page before asking a question."
-            )
+        health_data = (
+            health_result.data if isinstance(health_result.data, Mapping) else {}
+        )
+        _render_readiness_strip(health_data)
+
+    settings_data = _load_settings(client)
 
     method = st.selectbox(
         "Method",
         list(METHOD_OPTIONS),
         index=0,
-        help="Only ACWM is wired in Phase 5; baseline methods arrive in Phase 6.",
+        format_func=method_display_label,
+        help=(
+            "All five methods execute live. Baseline methods do not use ACWM's "
+            "adaptive budget, MMR selection or compression."
+        ),
     )
-    render_method_notice(method)
+    method_key = _method_key(method)
+    render_method_notice(method_key)
+    render_method_hint(method_key, settings=settings_data, health=health_data)
 
-    skip_generation = st.checkbox(
-        "Skip LLM generation (debug: return the assembled context only)",
-        value=False,
-    )
+    _render_probe_queries()
 
     submitted = False
     question = ""
+    skip_generation = False
+    override_budget = False
+    budget_override: Optional[float] = None
+    override_pool = False
+    candidate_pool_size: Optional[float] = None
+
+    budget_default = _settings_positive_int(
+        settings_data, ("budget_min_tokens", "budget_min"), 256
+    )
+    budget_default = max(64, min(8192, budget_default))
+    pool_default = _settings_positive_int(
+        settings_data, ("candidate_pool_size",), 20
+    )
+    pool_default = max(1, min(100, pool_default))
+
     with st.form("acwm_ask_form"):
         question = st.text_area(
             "Question",
+            key=QUESTION_KEY,
             placeholder="Ask a question about the indexed documents…",
-            height=120,
+            height=140,
         )
-        submitted = st.form_submit_button("Ask ACWM", type="primary")
+        with st.expander("Advanced options", expanded=False):
+            skip_generation = st.checkbox(
+                "Retrieval-Only Mode (Skip LLM Generation)",
+                value=False,
+                help="Return the assembled context without calling the LLM provider.",
+            )
+            if method_key == "acwm":
+                override_budget = st.checkbox(
+                    "Override B(q)",
+                    value=False,
+                    key="acwm_override_budget_enabled",
+                )
+                budget_override = st.number_input(
+                    "Budget Override B(q)",
+                    min_value=64,
+                    max_value=8192,
+                    step=64,
+                    value=budget_default,
+                    key="acwm_budget_override",
+                )
+                override_pool = st.checkbox(
+                    "Override candidate pool",
+                    value=False,
+                    key="acwm_override_pool_enabled",
+                )
+                candidate_pool_size = st.number_input(
+                    "Top-k Candidates",
+                    min_value=1,
+                    max_value=100,
+                    step=1,
+                    value=pool_default,
+                    key="acwm_candidate_pool_override",
+                )
+                st.caption(
+                    "Per-query overrides apply only to ACWM and are recorded in "
+                    "the trace metadata."
+                )
+            else:
+                st.caption("Per-query overrides apply to ACWM only.")
+            st.caption(
+                "Conditional compression cannot be forced: ACWM compresses only "
+                "when the selected context exceeds B(q)."
+            )
+        submitted = st.form_submit_button("Run query", type="primary")
 
     show_result = True
     if submitted:
@@ -192,15 +994,28 @@ def render(client: ACWMClient) -> None:
             st.warning("Enter a question first.")
             show_result = False
         else:
-            with st.spinner("Running the ACWM pipeline…"):
-                result = client.query(
-                    cleaned,
-                    method=method,
-                    skip_generation=bool(skip_generation),
-                )
+            query_kwargs: Dict[str, Any] = {
+                "method": method_key,
+                "skip_generation": bool(skip_generation),
+            }
+            if method_key == "acwm":
+                if override_budget:
+                    budget_value = _number(budget_override)
+                    if budget_value is not None:
+                        query_kwargs["budget_override"] = int(round(budget_value))
+                if override_pool:
+                    pool_value = _number(candidate_pool_size)
+                    if pool_value is not None:
+                        query_kwargs["candidate_pool_size"] = int(round(pool_value))
+
+            with st.spinner(
+                "Running {method}…".format(method=_method_label(method_key))
+            ):
+                result = client.query(cleaned, **query_kwargs)
             if result.ok:
                 if isinstance(result.data, Mapping):
                     st.session_state[LAST_QUERY_KEY] = result.data
+                    record_trace_in_session(st.session_state, result.data)
                 else:
                     st.error("The backend returned an unexpected response payload.")
                     show_result = False
@@ -220,8 +1035,14 @@ def render(client: ACWMClient) -> None:
         if isinstance(stored, Mapping):
             st.divider()
             render_query_result(stored)
+            if st.button("Clear result", key="acwm_clear_result"):
+                if LAST_QUERY_KEY in st.session_state:
+                    del st.session_state[LAST_QUERY_KEY]
+                st.rerun()
         else:
-            st.info("No query has been run yet. Ask a question to see the answer here.")
+            st.caption(
+                "No query has been run yet. Ask a question to see the answer here."
+            )
 
 
 if __name__ == "__main__":

@@ -4,8 +4,9 @@ These tests encode the invariants that keep the dashboard honest:
 
 * the frontend never imports backend code (HTTP only) and never pulls in
   heavyweight or browser-automation dependencies;
-* the benchmark endpoint still refuses to invent metrics, and the UI renders a
-  Phase-6 notice instead of placeholder numbers;
+* the benchmark endpoint returns genuinely measured metrics (no invented
+  numbers, ``paper_reported`` always empty) and the UI shows the honest
+  fallback / mock warnings the payload justifies;
 * settings notices are session-scoped and require re-uploading after chunking
   changes; API keys are display-only and never submitted;
 * every page keeps the ``render(client)`` contract and a ``__main__`` guard.
@@ -40,6 +41,7 @@ PAGE_NAMES = (
     "inspection",
     "baselines",
     "evaluation",
+    "about",
     "settings",
 )
 
@@ -93,22 +95,65 @@ def test_frontend_imports_stay_lightweight():
     )
 
 
-# ── Benchmark still refuses to fabricate metrics ───────────────────
-def test_benchmark_endpoint_still_refuses_and_ui_shows_notice(api_client):
+# ── Benchmark is measured, never fabricated ────────────────────────
+def test_benchmark_returns_measured_results_and_ui_shows_integrity_warnings(api_client):
     from app.frontend.pages.baselines import (
         BENCHMARK_PHASE6_NOTICE,
         benchmark_unavailable,
     )
-
-    result = ACWMClient(http_client=api_client).benchmark(
-        methods=["acwm", "fixed_topk"], num_samples=2
+    from app.frontend.client import (
+        BENCHMARK_FALLBACK_WARNING,
+        BENCHMARK_MOCK_WARNING,
+        benchmark_integrity_warnings,
     )
 
-    assert result.ok is False
-    assert result.status_code == 501
-    assert result.data is None
-    assert benchmark_unavailable(result) is True
+    client = ACWMClient(http_client=api_client)
 
+    # No corpus + no fixture request: an actionable 400, not a Phase-6 refusal.
+    refused = client.benchmark(methods=["acwm", "fixed_topk"], num_samples=2)
+    assert refused.ok is False
+    assert refused.status_code == 400
+    assert refused.data is None
+    assert "No documents indexed" in refused.error_text()
+    assert benchmark_unavailable(refused) is False
+
+    result = client.benchmark(
+        methods=["acwm", "fixed_topk"],
+        num_samples=2,
+        use_builtin_fixture=True,
+    )
+
+    assert result.ok is True
+    assert result.status_code == 200
+    payload = result.data
+    assert payload["paper_reported"] == {}
+    assert set(payload["results"]) == {"acwm", "fixed_topk"}
+    assert payload["num_queries"] == 2
+
+    # Unavailable LLM-judged metrics are reported as None, never as a number.
+    for method, row in payload["results"].items():
+        assert row["method_name"] == method
+        assert row["answer_relevance"] is None
+        assert row["faithfulness"] is None
+        assert "answer_relevance" in row["unavailable_metrics"]
+        assert "faithfulness" in row["unavailable_metrics"]
+        assert isinstance(row["context_tokens"], (int, float))
+        assert isinstance(row["latency_ms"], (int, float))
+
+    # The warnings shown by the UI are exactly the caveats the payload justifies.
+    warnings = benchmark_integrity_warnings(payload)
+    expected = []
+    if payload["embedding_fallback"]:
+        expected.append(BENCHMARK_FALLBACK_WARNING)
+    if payload["is_mock"]:
+        expected.append(BENCHMARK_MOCK_WARNING)
+    assert warnings == expected
+    # The mock caveat is unconditional for this provider ...
+    assert BENCHMARK_MOCK_WARNING in warnings
+    # ... and the fallback caveat tracks the reported flag exactly.
+    assert (BENCHMARK_FALLBACK_WARNING in warnings) is payload["embedding_fallback"]
+
+    # The legacy "not implemented" notice names no metric and is not reused.
     assert "Phase 6" in BENCHMARK_PHASE6_NOTICE
     notice = BENCHMARK_PHASE6_NOTICE.lower()
     for metric_name in (

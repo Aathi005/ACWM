@@ -136,10 +136,22 @@ class CandidateRetriever:
         self,
         query: str,
         chunks_lookup: Mapping[str, Any],
+        pool_size: Optional[int] = None,
     ) -> List[CandidatePassage]:
-        """Return up to ``candidate_pool_size`` merged, normalised candidates."""
-        pool_size = max(self.candidate_pool_size, 1)
-        over_sample = max(pool_size * 3, pool_size)
+        """Return up to ``candidate_pool_size`` merged, normalised candidates.
+
+        An explicit positive ``pool_size`` overrides the configured pool for
+        this call only; ``self.candidate_pool_size`` is never mutated.
+        """
+        effective_pool = max(self.candidate_pool_size, 1)
+        if pool_size is not None and not isinstance(pool_size, bool):
+            try:
+                requested = int(pool_size)
+            except (TypeError, ValueError):
+                requested = 0
+            if requested >= 1:
+                effective_pool = requested
+        over_sample = max(effective_pool * 3, effective_pool)
 
         sem_results = self._semantic_hits(query, self._fetch_k(self.vector_retriever, over_sample))
         lex_results = self._lexical_hits(query, self._fetch_k(self.lexical_retriever, over_sample))
@@ -188,7 +200,7 @@ class CandidateRetriever:
                 c.chunk_id,
             )
         )
-        result = candidates[:pool_size]
+        result = candidates[:effective_pool]
 
         logger.info(
             "Candidate retrieval: %d semantic + %d lexical -> %d merged -> %d kept "
@@ -197,7 +209,7 @@ class CandidateRetriever:
             len(lex_results),
             len(candidates),
             len(result),
-            pool_size,
+            effective_pool,
             over_sample,
         )
         return result

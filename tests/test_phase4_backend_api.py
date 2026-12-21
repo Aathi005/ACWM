@@ -11,7 +11,8 @@ empty file, SHA-256 duplicates, filename sanitisation, generic errors),
 ``/documents`` listing, chunk inspection, deletion, index rebuilding,
 ``/query`` (empty corpus, both ``skip_generation`` modes, index caching),
 ``/settings`` (shape, validation, atomicity, doc-manager cache drop) and the
-Phase-6 ``/benchmark`` placeholder.
+Phase-6 ``/benchmark`` endpoint (actionable 400 without a corpus, measured
+results from the built-in fixture, ``paper_reported`` always empty).
 
 Strict Python 3.9.6: ``from __future__ import annotations``; no PEP 604 unions
 and no lowercase builtin generics at runtime.
@@ -89,16 +90,31 @@ def test_health_reports_embedding_fallback_state(api_client):
         "status",
         "version",
         "llm_provider",
+        "llm_model",
         "llm_available",
         "documents_indexed",
         "total_chunks",
         "embedding_model",
         "vector_store",
+        "vector_store_index",
+        "vector_store_metric",
         "embedding_fallback",
+        # Phase 7 telemetry fields.
+        "embedding_dim",
+        "total_indexed_tokens",
+        "avg_chunk_tokens",
+        "index_size_mb",
+        "pipeline_runs",
+        "avg_retrieval_latency_ms",
+        "compression_trigger_rate",
+        "mean_budget_utilization",
     }
     assert set(body) == expected_keys
     assert body["status"] == "healthy"
     assert body["llm_provider"] == "mock"
+    assert body["llm_model"] == "deterministic-mock"
+    assert body["vector_store_index"] == "IndexFlatIP"
+    assert body["vector_store_metric"] == "cosine"
     assert body["documents_indexed"] == 0
     assert body["total_chunks"] == 0
     assert isinstance(body["embedding_fallback"], bool)
@@ -529,18 +545,56 @@ def test_settings_chunking_change_drops_doc_manager_cache(api_client):
 
 
 # ── 6. Benchmark placeholder ────────────────────────────────────────
-def test_benchmark_returns_501_without_metrics(api_client):
-    response = api_client.post(
+def test_benchmark_measures_live_metrics_and_never_echoes_paper_values(api_client):
+    """Phase 6 replaced the 501 placeholder with a real, measured benchmark."""
+    # No indexed documents and no fixture request: an actionable 400, not a 501.
+    refused = api_client.post(
         "/benchmark", json={"methods": ["acwm"], "num_samples": 3}
     )
+    assert refused.status_code == 400
+    refusal = refused.json()
+    assert set(refusal) == {"detail"}
+    assert "No documents indexed" in refusal["detail"]
+    assert "fixture" in refusal["detail"].lower()
 
-    assert response.status_code == 501
+    # The built-in fixture needs no upload and returns genuinely measured rows.
+    response = api_client.post(
+        "/benchmark",
+        json={
+            "methods": ["acwm", "full_context"],
+            "num_samples": 3,
+            "use_builtin_fixture": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body) == {"detail"}
-    assert "Phase 6" in body["detail"]
-    assert "results" not in body
-    assert "paper_reported" not in body
-    assert "token_reduction_pct" not in response.text
+    assert set(body) == {
+        "results",
+        "num_queries",
+        "paper_reported",
+        "comparison",
+        "metadata",
+        "embedding_fallback",
+        "is_mock",
+    }
+    assert body["paper_reported"] == {}
+    assert set(body["results"]) == {"acwm", "full_context"}
+    assert body["num_queries"] == 3
+    assert body["is_mock"] is True
+    assert isinstance(body["embedding_fallback"], bool)
+    assert body["metadata"]["chunk_size"] == 512
+    assert body["metadata"]["chunk_overlap"] == 64
+    assert body["metadata"]["source"] == "builtin_fixture"
+
+    for method, row in body["results"].items():
+        assert row["method_name"] == method
+        # The mock provider is installed, so no LLM-judged metric may be faked.
+        assert row["answer_relevance"] is None
+        assert row["faithfulness"] is None
+        assert "answer_relevance" in row["unavailable_metrics"]
+        assert isinstance(row["context_tokens"], (int, float))
+        assert isinstance(row["latency_ms"], (int, float))
 
 
 # ── Isolation ───────────────────────────────────────────────────────

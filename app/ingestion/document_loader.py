@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -166,11 +167,20 @@ class DocumentManager:
         file_hash = self._compute_file_hash(path)
         return file_hash in self._hash_index
 
-    def load_document(self, file_path: Union[str, Path]) -> DocumentInfo:
+    def load_document(
+        self,
+        file_path: Union[str, Path],
+        timings: Optional[Dict[str, float]] = None,
+    ) -> DocumentInfo:
         """Ingest a single document: extract → chunk → store.
 
         Raises ``ValueError`` if the file has already been indexed.  Returns
         the ``DocumentInfo`` for the newly ingested document.
+
+        When *timings* is a dict, it is filled with the measured ingestion
+        stage durations in milliseconds: ``parse_ms`` (text extraction),
+        ``chunk_ms`` (chunking) and ``persist_ms`` (store + chunk persistence).
+        The default ``None`` keeps the behaviour and return type unchanged.
         """
         path = Path(file_path).resolve()
         file_hash = self._compute_file_hash(path)
@@ -183,11 +193,15 @@ class DocumentManager:
             )
 
         # Extract -----------------------------------------------------------
+        extract_started = time.perf_counter()
         extractor = get_extractor(path)
         extracted: ExtractedDocument = extractor.extract(path)
+        parse_ms = (time.perf_counter() - extract_started) * 1000.0
 
         # Chunk -------------------------------------------------------------
+        chunk_started = time.perf_counter()
         chunks: List[Chunk] = self._chunker.chunk_document(extracted)
+        chunk_ms = (time.perf_counter() - chunk_started) * 1000.0
 
         # Build metadata ----------------------------------------------------
         now = datetime.now(timezone.utc).isoformat()
@@ -206,8 +220,16 @@ class DocumentManager:
         self._chunks[extracted.doc_id] = chunks
         self._hash_index[file_hash] = extracted.doc_id
 
+        persist_started = time.perf_counter()
         self._save_store()
         self._save_chunks()
+        persist_ms = (time.perf_counter() - persist_started) * 1000.0
+
+        if isinstance(timings, dict):
+            timings["parse_ms"] = float(parse_ms)
+            timings["chunk_ms"] = float(chunk_ms)
+            timings["persist_ms"] = float(persist_ms)
+
         logger.info(
             "Loaded '%s' → %d pages, %d chunks (doc_id=%s)",
             path.name,
