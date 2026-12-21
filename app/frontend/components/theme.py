@@ -216,7 +216,7 @@ html {
     filter: blur(26px) saturate(0);
     will-change: transform;
 }
-[data-testid="stAppViewContainer"]::before {
+[data-testid="stAppViewContainer"]::before 
     background-image: url("__BUBBLES_A_SVG__");
     animation: acwm-bubble-drift-a 54s linear infinite;
 }
@@ -251,7 +251,6 @@ html {
     background: transparent;
 }
 /* Hide Streamlit's own chrome so the dashboard reads as a standalone app. */
-[data-testid="stToolbar"],
 [data-testid="stToolbarActions"],
 [data-testid="stAppDeployButton"],
 [data-testid="stDecoration"],
