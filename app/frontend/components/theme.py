@@ -1898,4 +1898,29 @@ table.acwm-table td:first-child {
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button:hover,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button:hover {
     background: rgba(255, 255, 255, 0.08) !important;
-    border-color: rgba(255, 255, 25
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    color: #FFFFFF !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button:hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button:hover {
+    background: var(--acwm-accent-soft) !important;
+    border-color: rgba(34, 211, 238, 0.45) !important;
+    color: var(--acwm-accent) !important;
+}
+/* Hide dropdown chevron appended next to "+" */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button svg,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button svg,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button svg,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button svg,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button [data-testid="stIconMaterial"] {
+    display: none !important;
+}
+""").replace("__RING_SVG__", _RING_SVG).replace("__STALE_TEXTURE_SVG__", _STALE_TEXTURE_SVG).replace("__BUBBLES_A_SVG__", _BUBBLES_A_SVG).replace("__BUBBLES_B_SVG__", _BUBBLES_B_SVG)
+
+
+def inject_theme() -> None:
+    """Inject the dashboard stylesheet once per page render."""
+    st.markdown("<style>" + CSS + "</style>", unsafe_allow_html=True)
