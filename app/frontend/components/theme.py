@@ -1897,7 +1897,152 @@ table.acwm-table td:first-child {
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] button [data-testid="stIconMaterial"] {
     display: none !important;
 }
-
+/* ── Pill-shaped Ask composer (+  [input]  ↑) ───────────────── */
+[data-testid="stElementContainer"]:has(.acwm-pill-mark),
+.element-container:has(.acwm-pill-mark) {
+    display: none !important;
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark),
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) {
+    display: flex;
+    flex-direction: column;
+    gap: 0 !important;
+    background: #2C3D52;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    padding: 0.35rem 0.55rem !important;
+    margin: 0.35rem 0 0.85rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    overflow: visible;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark):focus-within,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark):focus-within {
+    border-color: rgba(34, 211, 238, 0.55);
+    box-shadow:
+        0 0 0 3px rgba(34, 211, 238, 0.14),
+        0 8px 24px rgba(0, 0, 0, 0.38);
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stHorizontalBlock"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0.35rem !important;
+    width: 100% !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child {
+    flex: 0 0 42px !important;
+    width: 42px !important;
+    min-width: 42px !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:nth-child(2),
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:nth-child(2) {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stVerticalBlock"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-baseweb="input"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-baseweb="input"],
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-baseweb="base-input"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-baseweb="base-input"] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) input,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) input {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--acwm-ink) !important;
+    font-size: 1rem !important;
+    line-height: 1.4 !important;
+    padding: 0.55rem 0.25rem !important;
+    min-height: 40px !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) input::placeholder,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) input::placeholder {
+    color: #9AA5B4 !important;
+    opacity: 1 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="InputInstructions"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="InputInstructions"] {
+    display: none !important;
+}
+/* Circular + and ↑ buttons only (won't affect buttons inside popover body) */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button {
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: var(--acwm-ink) !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button p,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button p,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button p,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button p,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button p,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button p,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button p,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button p {
+    margin: 0 !important;
+    font-size: 1.4rem !important;
+    font-weight: 300 !important;
+    line-height: 1 !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button:hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button:hover,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button:hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button:hover,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button:hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    color: #FFFFFF !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button:hover,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button:hover {
+    background: var(--acwm-accent-soft) !important;
+    border-color: rgba(34, 211, 238, 0.45) !important;
+    color: var(--acwm-accent) !important;
+}
+/* Hide dropdown chevron appended next to "+" */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button svg,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button svg,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button svg,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button svg,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button [data-testid="stIconMaterial"],
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button [data-testid="stIconMaterial"] {
+    display: none !important;
+}
 """).replace("__RING_SVG__", _RING_SVG).replace("__STALE_TEXTURE_SVG__", _STALE_TEXTURE_SVG).replace("__BUBBLES_A_SVG__", _BUBBLES_A_SVG).replace("__BUBBLES_B_SVG__", _BUBBLES_B_SVG)
 
 
