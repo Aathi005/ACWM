@@ -26,10 +26,11 @@ except Exception:
 
 os.environ.setdefault("BACKEND_URL", "http://127.0.0.1:8000")
 
-# Call once here so the loading cycle can render before dashboard.py runs
-# and the sidebar opens expanded on first load.
+# Call once here so the loading cycle renders before dashboard.py runs
+# and the sidebar starts expanded.
 st.set_page_config(
-    page_title="ACWM — Adaptive Context-Window Manager",
+    page_title="ACWM",
+    page_icon=":material/monitoring:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
