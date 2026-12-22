@@ -26,11 +26,14 @@ from app.frontend.components.theme import inject_theme  # noqa: E402
 #: Directory holding the page scripts passed to ``st.navigation``.
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
 
+#: Script filename opened by default when the dashboard loads.
+DEFAULT_PAGE = "ask.py"
+
 #: (script filename, navigation title, URL path, icon) in display order.
 PAGE_SPECS: Tuple[Tuple[str, str, str, str], ...] = (
+    ("ask.py", "Ask", "ask", ":material/forum:"),
     ("overview.py", "Overview", "overview", ":material/dashboard:"),
     ("documents.py", "Documents", "documents", ":material/description:"),
-    ("ask.py", "Ask", "ask", ":material/forum:"),
     ("inspection.py", "Inspection", "inspection", ":material/manage_search:"),
     ("baselines.py", "Baselines", "baselines", ":material/bar_chart:"),
     ("evaluation.py", "Evaluation", "evaluation", ":material/science:"),
@@ -49,6 +52,7 @@ def _build_pages() -> List[Any]:
                 title=title,
                 url_path=url_path,
                 icon=icon,
+                default=(filename == DEFAULT_PAGE),
             )
         )
     return pages
@@ -57,7 +61,10 @@ def _build_pages() -> List[Any]:
 def main() -> None:
     """Configure the page, render the sidebar, then run the selected view."""
     st.set_page_config(
-        page_title="ACWM", page_icon=":material/monitoring:", layout="wide"
+        page_title="ACWM",
+        page_icon=":material/monitoring:",
+        layout="wide",
+        initial_sidebar_state="expanded",
     )
     inject_theme()
 
@@ -77,7 +84,7 @@ def main() -> None:
     st.sidebar.divider()
     st.sidebar.caption("Local research dashboard · live retrieval & benchmarks")
 
-    navigation = st.navigation(_build_pages())
+    navigation = st.navigation(_build_pages(), position="sidebar")
     navigation.run()
 
 
