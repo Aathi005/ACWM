@@ -461,14 +461,9 @@ def _compression_chips(
             )
         )
     if compression.get("removed_count") is not None:
-        chips.append(
-            _chip(
-                "removed {value} sentences".format(
-                    value=_text(compression.get("removed_count"))
-                )
-            )
-    return chips
-
+            removed = _text(compression.get("removed_count"))
+            chips.append(_chip("removed {value} sentences".format(value=removed)))
+        return chips
 
 # ── Sources ────────────────────────────────────────────────────────
 def _source_card_html(index: int, source: Any) -> str:
