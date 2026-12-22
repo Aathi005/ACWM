@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import re
 import sys
+from contextlib import contextmanager
 from html import escape as _escape_html
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(_PROJECT_ROOT) not in sys.path:
@@ -50,6 +51,8 @@ METHOD_OPTIONS: Tuple[str, ...] = (
 
 #: Session-state key shared by the question box and the probe-query buttons.
 QUESTION_KEY = "acwm_ask_question"
+_SUBMIT_KEY = "acwm_ask_pending_submit"
+_TOOLS_OPEN_KEY = "acwm_ask_tools_open"
 
 #: Optional starter questions (generic prompts, not benchmark answers).
 PROBE_QUERIES: Tuple[Tuple[str, str], ...] = (
@@ -70,6 +73,46 @@ _RIBBON_STAGES: Tuple[str, ...] = (
     "Assembly & answer",
 )
 
+_INLINE_LOADER_TEMPLATE = """<style>
+.acwm-inline-loader {
+display: inline-flex;
+align-items: center;
+gap: 0.7rem;
+margin: 0.4rem 0 0.65rem;
+padding: 0.6rem 0.9rem;
+background: linear-gradient(160deg, rgba(22, 23, 27, 0.96), rgba(12, 13, 16, 0.96));
+border: 1px solid #26282F;
+border-left: 3px solid #22D3EE;
+border-radius: 12px;
+color: #E8E9EE;
+font-family: "Cascadia Code", Consolas, monospace;
+font-size: 0.8rem;
+box-shadow: 0 0 18px rgba(34, 211, 238, 0.12);
+}
+.acwm-inline-ring {
+width: 18px;
+height: 18px;
+border-radius: 999px;
+border: 2.5px solid #26282F;
+border-top-color: #22D3EE;
+border-bottom-color: #FACC15;
+animation: acwm-inline-spin 0.9s linear infinite;
+flex-shrink: 0;
+}
+@keyframes acwm-inline-spin {
+to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+.acwm-inline-ring {
+animation: none;
+}
+}
+</style>
+<div class="acwm-inline-loader" role="status" aria-live="polite">
+<span class="acwm-inline-ring"></span>
+<span>__LABEL__</span>
+</div>"""
+
 _BULLET_RE = re.compile(r"^\s*(?:[-*•])\s+(.*)$")
 _NUMBERED_RE = re.compile(r"^\s*\d+[.)]\s+(.*)$")
 _HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.*)$")
@@ -77,6 +120,20 @@ _CODE_RE = re.compile(r"`([^`]+)`")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+
+
+@contextmanager
+def _loading_cycle(label: str) -> Iterator[None]:
+    """Display an inline themed ACWM spinner while a query runs."""
+    slot = st.empty()
+    slot.markdown(
+        _INLINE_LOADER_TEMPLATE.replace("__LABEL__", _escape_html(label)),
+        unsafe_allow_html=True,
+    )
+    try:
+        yield
+    finally:
+        slot.empty()
 
 
 def _text(value: Any, fallback: str = "?") -> str:
@@ -290,12 +347,7 @@ def _stage_states(
     flags: Mapping[str, bool],
     compression: Mapping[str, Any],
 ) -> List[str]:
-    """Return the ribbon state of each ACWM stage for the executed method.
-
-    ``active`` means the stage ran; ``standby`` means the stage belongs to the
-    method but was not triggered (or is diagnostic only); ``off`` means the
-    method does not use that stage at all.
-    """
+    """Return the ribbon state of each ACWM stage for the executed method."""
     adaptive = bool(flags.get("uses_adaptive_budget"))
     compression_used = bool(flags.get("uses_compression"))
     compression_ran = compression_used and bool(compression.get("was_compressed"))
@@ -415,7 +467,6 @@ def _compression_chips(
                     value=_text(compression.get("removed_count"))
                 )
             )
-        )
     return chips
 
 
@@ -572,11 +623,7 @@ def _unused_stages(flags: Mapping[str, bool]) -> List[str]:
 
 
 def render_method_provenance(payload: Mapping[str, Any]) -> Dict[str, bool]:
-    """Render which method executed and which ACWM stages it skipped.
-
-    Returns the stage flags so the rest of the page labels diagnostics
-    correctly.  Nothing is inferred beyond what the backend metadata states.
-    """
+    """Render which method executed and which ACWM stages it skipped."""
     method = result_method(payload)
     metadata = _as_mapping(payload.get("metadata"))
     flags = method_stage_flags(metadata, method)
@@ -684,8 +731,6 @@ def render_query_result(payload: Mapping[str, Any]) -> None:
             _answer_card_html(answer, payload, flags), unsafe_allow_html=True
         )
 
-    # Only metrics the executed method actually uses are presented as results;
-    # everything else is labelled as a diagnostic.
     budget_reported = metadata.get("budget_estimate_available") is not False
     budget_value = (
         _text(budget.get("budget_tokens"), "—") if budget_reported else "—"
@@ -809,23 +854,79 @@ def render_method_hint(
     )
 
 
-def _render_probe_queries() -> None:
-    """Render starter question buttons that fill the question box."""
-    with st.expander("Probe Queries", expanded=False):
-        st.caption(
-            "Generic starter questions. They only fill the question box; nothing "
-            "runs until you submit the query."
+def _queue_submit() -> None:
+    """Queue a query run when the user presses Enter in the pill input."""
+    if str(st.session_state.get(QUESTION_KEY, "")).strip():
+        st.session_state[_SUBMIT_KEY] = True
+
+
+def _set_probe_question(prompt: str) -> None:
+    """Fill the pill question box with a starter query without running it."""
+    st.session_state[QUESTION_KEY] = prompt
+    st.session_state[_TOOLS_OPEN_KEY] = False
+
+
+def _render_plus_menu() -> None:
+    """Render starter queries and a Documents link inside the ``+`` menu."""
+    st.caption(
+        "Fill a starter question (press ↑ or Enter to run) or upload documents."
+    )
+    for index, (label, prompt) in enumerate(PROBE_QUERIES):
+        st.button(
+            "{label}: {prompt}".format(label=label, prompt=prompt),
+            key="acwm_probe_query_{index}".format(index=index),
+            help=prompt,
+            use_container_width=True,
+            on_click=_set_probe_question,
+            args=(prompt,),
         )
-        columns = st.columns(len(PROBE_QUERIES))
-        for index, (label, prompt) in enumerate(PROBE_QUERIES):
-            if columns[index].button(
-                label,
-                key="acwm_probe_query_{index}".format(index=index),
-                help=prompt,
-                use_container_width=True,
-            ):
-                st.session_state[QUESTION_KEY] = prompt
-                st.rerun()
+    st.divider()
+    render_page_link("pages/documents.py", "Upload / Manage Documents →")
+
+
+def _render_question_pill() -> Tuple[str, bool]:
+    """Render the ``+  [question]  ↑`` pill bar and return ``(text, submitted)``."""
+    with st.container():
+        st.markdown('<div class="acwm-pill-mark"></div>', unsafe_allow_html=True)
+        col_plus, col_input, col_send = st.columns([1, 14, 1])
+
+        with col_plus:
+            if hasattr(st, "popover"):
+                with st.popover("+"):
+                    _render_plus_menu()
+            else:
+                if st.button(
+                    "+",
+                    key="acwm_pill_plus_btn",
+                    help="Probe queries and Documents",
+                ):
+                    st.session_state[_TOOLS_OPEN_KEY] = not st.session_state.get(
+                        _TOOLS_OPEN_KEY, False
+                    )
+
+        with col_input:
+            st.text_input(
+                "Question",
+                key=QUESTION_KEY,
+                placeholder="Ask a question about the indexed documents…",
+                label_visibility="collapsed",
+                on_change=_queue_submit,
+            )
+
+        with col_send:
+            send_clicked = st.button(
+                "↑",
+                key="acwm_pill_send_btn",
+                help="Run query",
+            )
+
+    if not hasattr(st, "popover") and st.session_state.get(_TOOLS_OPEN_KEY, False):
+        with st.expander("Probe queries & documents", expanded=True):
+            _render_plus_menu()
+
+    question = str(st.session_state.get(QUESTION_KEY, ""))
+    pending = bool(st.session_state.pop(_SUBMIT_KEY, False))
+    return question, bool(send_clicked or pending)
 
 
 def _render_readiness_strip(health: Mapping[str, Any]) -> None:
@@ -902,6 +1003,10 @@ def render(client: ACWMClient) -> None:
 
     settings_data = _load_settings(client)
 
+    # 1. Question pill bar (above Method selection)
+    question, submitted = _render_question_pill()
+
+    # 2. Method selection & live spec hint
     method = st.selectbox(
         "Method",
         list(METHOD_OPTIONS),
@@ -916,10 +1021,7 @@ def render(client: ACWMClient) -> None:
     render_method_notice(method_key)
     render_method_hint(method_key, settings=settings_data, health=health_data)
 
-    _render_probe_queries()
-
-    submitted = False
-    question = ""
+    # 3. Advanced options
     skip_generation = False
     override_budget = False
     budget_override: Optional[float] = None
@@ -935,57 +1037,49 @@ def render(client: ACWMClient) -> None:
     )
     pool_default = max(1, min(100, pool_default))
 
-    with st.form("acwm_ask_form"):
-        question = st.text_area(
-            "Question",
-            key=QUESTION_KEY,
-            placeholder="Ask a question about the indexed documents…",
-            height=140,
+    with st.expander("Advanced options", expanded=False):
+        skip_generation = st.checkbox(
+            "Retrieval-Only Mode (Skip LLM Generation)",
+            value=False,
+            help="Return the assembled context without calling the LLM provider.",
         )
-        with st.expander("Advanced options", expanded=False):
-            skip_generation = st.checkbox(
-                "Retrieval-Only Mode (Skip LLM Generation)",
+        if method_key == "acwm":
+            override_budget = st.checkbox(
+                "Override B(q)",
                 value=False,
-                help="Return the assembled context without calling the LLM provider.",
+                key="acwm_override_budget_enabled",
             )
-            if method_key == "acwm":
-                override_budget = st.checkbox(
-                    "Override B(q)",
-                    value=False,
-                    key="acwm_override_budget_enabled",
-                )
-                budget_override = st.number_input(
-                    "Budget Override B(q)",
-                    min_value=64,
-                    max_value=8192,
-                    step=64,
-                    value=budget_default,
-                    key="acwm_budget_override",
-                )
-                override_pool = st.checkbox(
-                    "Override candidate pool",
-                    value=False,
-                    key="acwm_override_pool_enabled",
-                )
-                candidate_pool_size = st.number_input(
-                    "Top-k Candidates",
-                    min_value=1,
-                    max_value=100,
-                    step=1,
-                    value=pool_default,
-                    key="acwm_candidate_pool_override",
-                )
-                st.caption(
-                    "Per-query overrides apply only to ACWM and are recorded in "
-                    "the trace metadata."
-                )
-            else:
-                st.caption("Per-query overrides apply to ACWM only.")
+            budget_override = st.number_input(
+                "Budget Override B(q)",
+                min_value=64,
+                max_value=8192,
+                step=64,
+                value=budget_default,
+                key="acwm_budget_override",
+            )
+            override_pool = st.checkbox(
+                "Override candidate pool",
+                value=False,
+                key="acwm_override_pool_enabled",
+            )
+            candidate_pool_size = st.number_input(
+                "Top-k Candidates",
+                min_value=1,
+                max_value=100,
+                step=1,
+                value=pool_default,
+                key="acwm_candidate_pool_override",
+            )
             st.caption(
-                "Conditional compression cannot be forced: ACWM compresses only "
-                "when the selected context exceeds B(q)."
+                "Per-query overrides apply only to ACWM and are recorded in "
+                "the trace metadata."
             )
-        submitted = st.form_submit_button("Run query", type="primary")
+        else:
+            st.caption("Per-query overrides apply to ACWM only.")
+        st.caption(
+            "Conditional compression cannot be forced: ACWM compresses only "
+            "when the selected context exceeds B(q)."
+        )
 
     show_result = True
     if submitted:
@@ -1008,7 +1102,7 @@ def render(client: ACWMClient) -> None:
                     if pool_value is not None:
                         query_kwargs["candidate_pool_size"] = int(round(pool_value))
 
-            with st.spinner(
+            with _loading_cycle(
                 "Running {method}…".format(method=_method_label(method_key))
             ):
                 result = client.query(cleaned, **query_kwargs)
