@@ -258,7 +258,8 @@ def _mini_markdown(text: Any) -> str:
                 close_list()
                 list_kind = kind
                 parts.append("<{0}>".format(kind))
-            content = (bullet or numbered).group(1)
+            matched = bullet if bullet is not None else numbered
+            content = matched.group(1) if matched is not None else ""
             parts.append("<li>" + _inline_html(_escape_html(content)) + "</li>")
             continue
 
@@ -293,7 +294,8 @@ def _answer_card_html(
     analysis = _as_mapping(payload.get("query_analysis"))
     chips: List[str] = [_chip(_method_label(method), "method")]
     if analysis.get("query_type"):
-        chips.append(_chip("Query type: {value}".format(value=_text(analysis.get("query_type")))))
+        query_type_text = _text(analysis.get("query_type"))
+        chips.append(_chip("Query type: {value}".format(value=query_type_text)))
     if flags.get("query_analysis_display_only"):
         chips.append(_chip("query analysis: diagnostic only", "dim"))
     context_tokens = payload.get("context_tokens")
@@ -410,14 +412,9 @@ def _analysis_chips(
         if value is not None:
             chips.append(_chip("{label}: {value}".format(label=label, value=_text(value))))
     if analysis.get("evidence_requirement"):
-        chips.append(
-            _chip(
-                "Evidence: {value}".format(
-                    value=_text(analysis.get("evidence_requirement"))
-                ),
-                "dim" if display_only else "",
-            )
-        )
+        evidence_text = _text(analysis.get("evidence_requirement"))
+        variant = "dim" if display_only else ""
+        chips.append(_chip("Evidence: {value}".format(value=evidence_text), variant))
     return chips
 
 
@@ -434,36 +431,25 @@ def _compression_chips(
     original = compression.get("original_tokens")
     compressed = compression.get("compressed_tokens")
     if original is not None and compressed is not None:
-        chips.append(
-            _chip(
-                "{orig} → {comp} tokens".format(
-                    orig=_text(original), comp=_text(compressed)
-                )
-            )
+        token_label = "{orig} → {comp} tokens".format(
+            orig=_text(original),
+            comp=_text(compressed),
         )
+        chips.append(_chip(token_label))
     ratio = _number(compression.get("compression_ratio"))
     if ratio is not None:
         chips.append(_chip("ratio {value:.3f}".format(value=ratio)))
     elif compression.get("compression_ratio") is not None:
-        chips.append(
-            _chip(
-                "ratio {value}".format(
-                    value=_text(compression.get("compression_ratio"))
-                )
-            )
-        )
+        ratio_text = _text(compression.get("compression_ratio"))
+        chips.append(_chip("ratio {value}".format(value=ratio_text)))
     if compression.get("retained_sentences") is not None:
-        chips.append(
-            _chip(
-                "retained {value} sentences".format(
-                    value=_text(compression.get("retained_sentences"))
-                )
-            )
-        )
+        retained_text = _text(compression.get("retained_sentences"))
+        chips.append(_chip("retained {value} sentences".format(value=retained_text)))
     if compression.get("removed_count") is not None:
-            removed = _text(compression.get("removed_count"))
-            chips.append(_chip("removed {value} sentences".format(value=removed)))
-        return chips
+        removed_text = _text(compression.get("removed_count"))
+        chips.append(_chip("removed {value} sentences".format(value=removed_text)))
+    return chips
+
 
 # ── Sources ────────────────────────────────────────────────────────
 def _source_card_html(index: int, source: Any) -> str:
@@ -476,8 +462,7 @@ def _source_card_html(index: int, source: Any) -> str:
             + number
             + " "
             + _escape_html(str(source))
-            + "</div>"
-            "</div>"
+            + "</div></div>"
         )
 
     label = (
@@ -489,29 +474,19 @@ def _source_card_html(index: int, source: Any) -> str:
     )
     meta: List[str] = []
     if source.get("page_num") is not None:
-        meta.append(
-            '<span class="acwm-source-chip">Page {page}</span>'.format(
-                page=_escape_html(str(source.get("page_num")))
-            )
-        )
+        page_text = _escape_html(str(source.get("page_num")))
+        meta.append('<span class="acwm-source-chip">Page {page}</span>'.format(page=page_text))
     if source.get("chunk_id"):
-        meta.append(
-            '<span class="acwm-source-chip">Chunk {chunk}</span>'.format(
-                chunk=_escape_html(str(source.get("chunk_id")))
-            )
-        )
+        chunk_text = _escape_html(str(source.get("chunk_id")))
+        meta.append('<span class="acwm-source-chip">Chunk {chunk}</span>'.format(chunk=chunk_text))
 
     snippet = source.get("text") or source.get("snippet") or source.get("content")
     if snippet:
-        body = (
-            '<div class="acwm-source-text">' + _mini_markdown(snippet) + "</div>"
-        )
+        body = '<div class="acwm-source-text">' + _mini_markdown(snippet) + "</div>"
     else:
         body = ""
 
-    meta_row = (
-        '<div class="acwm-source-meta">' + "".join(meta) + "</div>" if meta else ""
-    )
+    meta_row = '<div class="acwm-source-meta">' + "".join(meta) + "</div>" if meta else ""
     return (
         '<details class="acwm-source-card">'
         "<summary>"
