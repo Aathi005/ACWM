@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import sys
 from contextlib import contextmanager
@@ -49,10 +51,21 @@ METHOD_OPTIONS: Tuple[str, ...] = (
     "fixed_compression",
 )
 
-#: Session-state key shared by the question box and the probe-query buttons.
+#: Session-state keys shared by the pill composer, uploader and probe queries.
 QUESTION_KEY = "acwm_ask_question"
 _SUBMIT_KEY = "acwm_ask_pending_submit"
 _TOOLS_OPEN_KEY = "acwm_ask_tools_open"
+_UPLOADER_VER_KEY = "acwm_ask_uploader_ver"
+_LAST_UPLOAD_SIG_KEY = "acwm_ask_last_upload_sig"
+_UPLOAD_FEEDBACK_KEY = "acwm_ask_upload_feedback"
+
+_ALLOWED_EXTENSIONS: List[str] = ["pdf", "docx", "txt", "md"]
+_MIME_TYPES: Dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+}
 
 #: Optional starter questions (generic prompts, not benchmark answers).
 PROBE_QUERIES: Tuple[Tuple[str, str], ...] = (
@@ -124,7 +137,7 @@ _ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
 
 @contextmanager
 def _loading_cycle(label: str) -> Iterator[None]:
-    """Display an inline themed ACWM spinner while a query runs."""
+    """Display an inline themed ACWM spinner while a query or upload runs."""
     slot = st.empty()
     slot.markdown(
         _INLINE_LOADER_TEMPLATE.replace("__LABEL__", _escape_html(label)),
@@ -183,6 +196,184 @@ def _load_settings(client: ACWMClient) -> Optional[Mapping[str, Any]]:
         return None
     data = getattr(result, "data", None)
     return data if isinstance(data, Mapping) else None
+
+
+# ── Inline document upload from the '+' popover ─────────────────────
+def _resolve_backend_url(client: ACWMClient) -> str:
+    """Return the FastAPI backend base URL with no trailing slash."""
+    for attr in ("base_url", "_base_url"):
+        raw = getattr(client, attr, None)
+        if raw:
+            text = str(raw).strip().rstrip("/")
+            if text:
+                return text
+    return os.environ.get("BACKEND_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+
+
+def _guess_mime(filename: str, fallback: Any) -> str:
+    """Return an explicit MIME type for supported document extensions."""
+    ext = Path(filename).suffix.lower()
+    if ext in _MIME_TYPES:
+        return _MIME_TYPES[ext]
+    text = str(fallback or "").strip()
+    return text or "application/octet-stream"
+
+
+def _summarize_upload_response(
+    payload: Any, fallback_names: Sequence[str]
+) -> Tuple[str, str]:
+    """Return ``(level, message)`` summarizing a ``POST /documents/upload`` reply."""
+    items: List[Mapping[str, Any]] = []
+    if isinstance(payload, list):
+        items = [row for row in payload if isinstance(row, Mapping)]
+    elif isinstance(payload, Mapping):
+        nested: Optional[List[Any]] = None
+        for key in ("results", "documents", "uploaded", "files"):
+            candidate = payload.get(key)
+            if isinstance(candidate, list):
+                nested = candidate
+                break
+        if nested is not None:
+            items = [row for row in nested if isinstance(row, Mapping)]
+        elif any(k in payload for k in ("filename", "doc_id", "status")):
+            items = [payload]
+
+    if not items:
+        names = ", ".join(fallback_names)
+        return "success", "Indexed: {names}".format(names=names)
+
+    ok_parts: List[str] = []
+    fail_parts: List[str] = []
+    for row in items:
+        fname = _text(row.get("filename"), "document")
+        status = _text(row.get("status"), "uploaded")
+        status_lower = status.lower()
+        meta: List[str] = [status]
+        chunk_val = row.get("chunks_created")
+        if chunk_val is None:
+            chunk_val = row.get("num_chunks")
+        if chunk_val is not None:
+            meta.append("{0} chunks".format(_text(chunk_val)))
+        detail = "{fname} ({meta})".format(fname=fname, meta=", ".join(meta))
+        if any(word in status_lower for word in ("error", "fail", "reject")):
+            err = row.get("error") or row.get("message")
+            if err:
+                detail = "{detail}: {err}".format(detail=detail, err=_text(err))
+            fail_parts.append(detail)
+        else:
+            ok_parts.append(detail)
+
+    if ok_parts and not fail_parts:
+        return "success", "Indexed: " + " · ".join(ok_parts)
+    if ok_parts and fail_parts:
+        msg = "Indexed: {ok} | Failed: {bad}".format(
+            ok=" · ".join(ok_parts),
+            bad=" · ".join(fail_parts),
+        )
+        return "warning", msg
+    return "error", "Upload failed: " + " · ".join(fail_parts)
+
+
+def _upload_documents_http(
+    client: ACWMClient,
+    file_payloads: Sequence[Tuple[str, bytes, str]],
+) -> Tuple[str, str]:
+    """Upload documents to ``POST /documents/upload`` under field ``files``."""
+    import httpx
+
+    url = _resolve_backend_url(client) + "/documents/upload"
+    multipart = [
+        ("files", (name, data, mime))
+        for name, data, mime in file_payloads
+    ]
+    fallback_names = [name for name, _, _ in file_payloads]
+    try:
+        response = httpx.post(url, files=multipart, timeout=180.0)
+    except Exception as exc:  # noqa: BLE001 - network errors must show in UI
+        return "error", "Could not reach backend for upload: {err}".format(err=exc)
+
+    if response.status_code >= 400:
+        detail = ""
+        try:
+            err_body = response.json()
+            if isinstance(err_body, Mapping):
+                detail = str(err_body.get("detail") or err_body.get("error") or "")
+        except Exception:  # noqa: BLE001
+            detail = ""
+        if not detail:
+            detail = str(response.text or "").strip()[:300]
+        return (
+            "error",
+            "Upload failed (HTTP {code}): {detail}".format(
+                code=response.status_code,
+                detail=detail or "request rejected",
+            ),
+        )
+
+    try:
+        data = response.json()
+    except Exception:  # noqa: BLE001
+        data = None
+    return _summarize_upload_response(data, fallback_names)
+
+
+def _handle_pill_uploads(client: ACWMClient, uploaded_files: Sequence[Any]) -> None:
+    """Upload newly selected files once, then reset the uploader and refresh."""
+    if not uploaded_files:
+        st.session_state[_LAST_UPLOAD_SIG_KEY] = None
+        return
+
+    file_payloads: List[Tuple[str, bytes, str]] = []
+    sig_parts: List[Tuple[str, int, str]] = []
+    for item in uploaded_files:
+        name = _text(getattr(item, "name", None), "document")
+        getter = getattr(item, "getvalue", None)
+        if not callable(getter):
+            continue
+        raw = getter()
+        if not isinstance(raw, (bytes, bytearray)):
+            continue
+        data = bytes(raw)
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        mime = _guess_mime(name, getattr(item, "type", None))
+        file_payloads.append((name, data, mime))
+        sig_parts.append((name, len(data), digest))
+
+    if not file_payloads:
+        return
+
+    signature = tuple(sig_parts)
+    if signature == st.session_state.get(_LAST_UPLOAD_SIG_KEY):
+        return
+
+    st.session_state[_LAST_UPLOAD_SIG_KEY] = signature
+    label_names = ", ".join(name for name, _, _ in file_payloads)
+    if len(label_names) > 48:
+        label_names = "{count} documents".format(count=len(file_payloads))
+
+    with _loading_cycle("Uploading & indexing {names}…".format(names=label_names)):
+        level, message = _upload_documents_http(client, file_payloads)
+
+    st.session_state[_UPLOAD_FEEDBACK_KEY] = (level, message)
+    if level in ("success", "warning"):
+        current_ver = int(st.session_state.get(_UPLOADER_VER_KEY, 0))
+        st.session_state[_UPLOADER_VER_KEY] = current_ver + 1
+        st.session_state[_LAST_UPLOAD_SIG_KEY] = None
+        st.rerun()
+
+
+def _render_upload_feedback() -> None:
+    """Display the latest upload result right below the Ask pill bar."""
+    feedback = st.session_state.get(_UPLOAD_FEEDBACK_KEY)
+    if not isinstance(feedback, (list, tuple)) or len(feedback) != 2:
+        return
+    level, message = feedback
+    if level == "success":
+        st.success(str(message))
+    elif level == "warning":
+        st.warning(str(message))
+    else:
+        st.error(str(message))
 
 
 # ── Safe mini Markdown for the answer card ──────────────────────────
@@ -836,11 +1027,19 @@ def _set_probe_question(prompt: str) -> None:
     st.session_state[_TOOLS_OPEN_KEY] = False
 
 
-def _render_plus_menu() -> None:
-    """Render starter queries and a Documents link inside the ``+`` menu."""
-    st.caption(
-        "Fill a starter question (press ↑ or Enter to run) or upload documents."
+def _render_plus_menu(uploader_ver: int) -> List[Any]:
+    """Render document upload, starter queries and Documents link inside ``+``."""
+    st.markdown("**Upload documents**")
+    st.caption("PDF, DOCX, TXT, or MD — files index into the corpus automatically.")
+    uploaded = st.file_uploader(
+        "Upload documents",
+        type=_ALLOWED_EXTENSIONS,
+        accept_multiple_files=True,
+        key="acwm_pill_uploader_{ver}".format(ver=uploader_ver),
+        label_visibility="collapsed",
     )
+    st.divider()
+    st.caption("Or fill a starter question (press ↑ or Enter to run).")
     for index, (label, prompt) in enumerate(PROBE_QUERIES):
         st.button(
             "{label}: {prompt}".format(label=label, prompt=prompt),
@@ -851,11 +1050,18 @@ def _render_plus_menu() -> None:
             args=(prompt,),
         )
     st.divider()
-    render_page_link("pages/documents.py", "Upload / Manage Documents →")
+    render_page_link("pages/documents.py", "Manage / Delete Documents →")
+    return list(uploaded) if uploaded else []
 
 
-def _render_question_pill() -> Tuple[str, bool]:
-    """Render the ``+  [question]  ↑`` pill bar and return ``(text, submitted)``."""
+def _render_question_pill() -> Tuple[str, bool, List[Any]]:
+    """Render the ``+  [question]  ↑`` pill bar.
+
+    Returns ``(question_text, submitted, uploaded_files)``.
+    """
+    uploader_ver = int(st.session_state.get(_UPLOADER_VER_KEY, 0))
+    uploaded_files: List[Any] = []
+
     with st.container():
         st.markdown('<div class="acwm-pill-mark"></div>', unsafe_allow_html=True)
         col_plus, col_input, col_send = st.columns([1, 14, 1])
@@ -863,12 +1069,12 @@ def _render_question_pill() -> Tuple[str, bool]:
         with col_plus:
             if hasattr(st, "popover"):
                 with st.popover("+"):
-                    _render_plus_menu()
+                    uploaded_files = _render_plus_menu(uploader_ver)
             else:
                 if st.button(
                     "+",
                     key="acwm_pill_plus_btn",
-                    help="Probe queries and Documents",
+                    help="Upload documents or pick a probe query",
                 ):
                     st.session_state[_TOOLS_OPEN_KEY] = not st.session_state.get(
                         _TOOLS_OPEN_KEY, False
@@ -891,12 +1097,12 @@ def _render_question_pill() -> Tuple[str, bool]:
             )
 
     if not hasattr(st, "popover") and st.session_state.get(_TOOLS_OPEN_KEY, False):
-        with st.expander("Probe queries & documents", expanded=True):
-            _render_plus_menu()
+        with st.expander("Upload documents & starter queries", expanded=True):
+            uploaded_files = _render_plus_menu(uploader_ver)
 
     question = str(st.session_state.get(QUESTION_KEY, ""))
     pending = bool(st.session_state.pop(_SUBMIT_KEY, False))
-    return question, bool(send_clicked or pending)
+    return question, bool(send_clicked or pending), uploaded_files
 
 
 def _render_readiness_strip(health: Mapping[str, Any]) -> None:
@@ -935,7 +1141,7 @@ def _render_readiness_strip(health: Mapping[str, Any]) -> None:
     )
     if not ready:
         st.caption(
-            "Upload a document on the Documents page to activate the corpus."
+            "Click + in the question bar to upload a document and activate the corpus."
         )
 
 
@@ -973,8 +1179,12 @@ def render(client: ACWMClient) -> None:
 
     settings_data = _load_settings(client)
 
-    # 1. Question pill bar (above Method selection)
-    question, submitted = _render_question_pill()
+    # 1. Question pill bar (above Method selection) with '+' document upload
+    question, submitted, uploaded_files = _render_question_pill()
+    _handle_pill_uploads(client, uploaded_files)
+    if submitted:
+        st.session_state.pop(_UPLOAD_FEEDBACK_KEY, None)
+    _render_upload_feedback()
 
     # 2. Method selection & live spec hint
     method = st.selectbox(
@@ -1088,8 +1298,8 @@ def render(client: ACWMClient) -> None:
                 if result.status_code == 400:
                     st.warning(result.error_text())
                     st.info(
-                        "Upload at least one document on the Documents page, then "
-                        "ask the question again."
+                        "Click + in the question bar (or open Documents) to upload "
+                        "at least one document, then ask again."
                     )
                 else:
                     render_error(result)
@@ -1105,7 +1315,8 @@ def render(client: ACWMClient) -> None:
                 st.rerun()
         else:
             st.caption(
-                "No query has been run yet. Ask a question to see the answer here."
+                "No query has been run yet. Upload a document with + and ask a "
+                "question to see the answer here."
             )
 
 
