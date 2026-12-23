@@ -73,6 +73,112 @@ _BUBBLES_B_SVG = (
     "%3C/svg%3E"
 )
 
+#: Seamless tiling snowfall sprites (far/mid crisp flakes + near soft bokeh
+#: flakes with a subtle cyan ice-crystal tint matching ACCENT).
+_SNOW_FAR_SVG = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+    "width='480' height='480' viewBox='0 0 480 480'%3E"
+    "%3Cg fill='%23F8FAFC'%3E"
+    "%3Ccircle cx='24' cy='38' r='1.1' fill-opacity='0.56'/%3E"
+    "%3Ccircle cx='78' cy='12' r='1.5' fill-opacity='0.64'/%3E"
+    "%3Ccircle cx='134' cy='64' r='0.9' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='198' cy='28' r='1.8' fill-opacity='0.62'/%3E"
+    "%3Ccircle cx='264' cy='52' r='1.2' fill-opacity='0.50'/%3E"
+    "%3Ccircle cx='322' cy='18' r='1.0' fill-opacity='0.48'/%3E"
+    "%3Ccircle cx='388' cy='46' r='1.6' fill-opacity='0.60'/%3E"
+    "%3Ccircle cx='448' cy='26' r='1.1' fill-opacity='0.52'/%3E"
+    "%3Ccircle cx='44' cy='118' r='1.7' fill-opacity='0.64'/%3E"
+    "%3Ccircle cx='112' cy='96' r='1.0' fill-opacity='0.46'/%3E"
+    "%3Ccircle cx='168' cy='142' r='2.1' fill-opacity='0.72'/%3E"
+    "%3Ccircle cx='238' cy='108' r='1.2' fill-opacity='0.52'/%3E"
+    "%3Ccircle cx='296' cy='136' r='1.5' fill-opacity='0.58'/%3E"
+    "%3Ccircle cx='362' cy='102' r='0.9' fill-opacity='0.42'/%3E"
+    "%3Ccircle cx='424' cy='132' r='1.9' fill-opacity='0.66'/%3E"
+    "%3Ccircle cx='462' cy='88' r='1.1' fill-opacity='0.50'/%3E"
+    "%3Ccircle cx='18' cy='204' r='1.3' fill-opacity='0.54'/%3E"
+    "%3Ccircle cx='86' cy='184' r='2.0' fill-opacity='0.68'/%3E"
+    "%3Ccircle cx='148' cy='228' r='1.0' fill-opacity='0.46'/%3E"
+    "%3Ccircle cx='218' cy='192' r='1.6' fill-opacity='0.62'/%3E"
+    "%3Ccircle cx='284' cy='218' r='1.1' fill-opacity='0.52'/%3E"
+    "%3Ccircle cx='342' cy='182' r='2.2' fill-opacity='0.70'/%3E"
+    "%3Ccircle cx='408' cy='214' r='1.2' fill-opacity='0.48'/%3E"
+    "%3Ccircle cx='456' cy='176' r='1.4' fill-opacity='0.58'/%3E"
+    "%3Ccircle cx='58' cy='286' r='1.8' fill-opacity='0.64'/%3E"
+    "%3Ccircle cx='122' cy='268' r='1.1' fill-opacity='0.46'/%3E"
+    "%3Ccircle cx='186' cy='304' r='1.3' fill-opacity='0.54'/%3E"
+    "%3Ccircle cx='254' cy='274' r='2.0' fill-opacity='0.66'/%3E"
+    "%3Ccircle cx='318' cy='298' r='0.9' fill-opacity='0.42'/%3E"
+    "%3Ccircle cx='384' cy='264' r='1.6' fill-opacity='0.60'/%3E"
+    "%3Ccircle cx='438' cy='296' r='1.2' fill-opacity='0.50'/%3E"
+    "%3Ccircle cx='26' cy='368' r='1.0' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='92' cy='346' r='1.5' fill-opacity='0.60'/%3E"
+    "%3Ccircle cx='156' cy='388' r='2.1' fill-opacity='0.72'/%3E"
+    "%3Ccircle cx='224' cy='358' r='1.1' fill-opacity='0.48'/%3E"
+    "%3Ccircle cx='288' cy='382' r='1.7' fill-opacity='0.64'/%3E"
+    "%3Ccircle cx='352' cy='348' r='1.0' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='414' cy='376' r='1.4' fill-opacity='0.56'/%3E"
+    "%3Ccircle cx='464' cy='344' r='1.2' fill-opacity='0.52'/%3E"
+    "%3Ccircle cx='64' cy='438' r='1.6' fill-opacity='0.60'/%3E"
+    "%3Ccircle cx='132' cy='456' r='1.0' fill-opacity='0.46'/%3E"
+    "%3Ccircle cx='196' cy='428' r='1.9' fill-opacity='0.68'/%3E"
+    "%3Ccircle cx='268' cy='452' r='1.2' fill-opacity='0.50'/%3E"
+    "%3Ccircle cx='332' cy='424' r='1.4' fill-opacity='0.56'/%3E"
+    "%3Ccircle cx='396' cy='458' r='0.9' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='452' cy='434' r='1.5' fill-opacity='0.60'/%3E"
+    "%3Ccircle cx='32' cy='462' r='1.1' fill-opacity='0.48'/%3E"
+    "%3C/g%3E"
+    "%3Cg fill='%23BAE6FD'%3E"
+    "%3Ccircle cx='104' cy='54' r='1.4' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='248' cy='158' r='1.6' fill-opacity='0.40'/%3E"
+    "%3Ccircle cx='376' cy='238' r='1.3' fill-opacity='0.42'/%3E"
+    "%3Ccircle cx='66' cy='324' r='1.5' fill-opacity='0.38'/%3E"
+    "%3Ccircle cx='316' cy='398' r='1.4' fill-opacity='0.44'/%3E"
+    "%3Ccircle cx='426' cy='414' r='1.2' fill-opacity='0.38'/%3E"
+    "%3C/g%3E"
+    "%3C/svg%3E"
+)
+
+_SNOW_NEAR_SVG = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+    "width='600' height='600' viewBox='0 0 600 600'%3E"
+    "%3Cdefs%3E"
+    "%3CradialGradient id='acwm-flake-glow'%3E"
+    "%3Cstop offset='0' stop-color='%23FFFFFF' stop-opacity='0.88'/%3E"
+    "%3Cstop offset='0.42' stop-color='%23E0F2FE' stop-opacity='0.42'/%3E"
+    "%3Cstop offset='1' stop-color='%2322D3EE' stop-opacity='0'/%3E"
+    "%3C/radialGradient%3E"
+    "%3C/defs%3E"
+    "%3Cg fill='url(%23acwm-flake-glow)'%3E"
+    "%3Ccircle cx='68' cy='74' r='6.5'/%3E"
+    "%3Ccircle cx='214' cy='48' r='5.2'/%3E"
+    "%3Ccircle cx='392' cy='92' r='7.0'/%3E"
+    "%3Ccircle cx='534' cy='62' r='4.8'/%3E"
+    "%3Ccircle cx='126' cy='206' r='7.4'/%3E"
+    "%3Ccircle cx='308' cy='178' r='5.6'/%3E"
+    "%3Ccircle cx='472' cy='232' r='6.8'/%3E"
+    "%3Ccircle cx='54' cy='342' r='5.0'/%3E"
+    "%3Ccircle cx='238' cy='326' r='6.6'/%3E"
+    "%3Ccircle cx='418' cy='364' r='7.2'/%3E"
+    "%3Ccircle cx='556' cy='318' r='5.4'/%3E"
+    "%3Ccircle cx='152' cy='478' r='6.2'/%3E"
+    "%3Ccircle cx='336' cy='456' r='5.8'/%3E"
+    "%3Ccircle cx='504' cy='512' r='7.0'/%3E"
+    "%3Ccircle cx='84' cy='558' r='5.4'/%3E"
+    "%3Ccircle cx='268' cy='566' r='4.6'/%3E"
+    "%3C/g%3E"
+    "%3Cg fill='%23F8FAFC'%3E"
+    "%3Ccircle cx='148' cy='118' r='2.1' fill-opacity='0.78'/%3E"
+    "%3Ccircle cx='348' cy='134' r='1.9' fill-opacity='0.72'/%3E"
+    "%3Ccircle cx='562' cy='168' r='2.3' fill-opacity='0.76'/%3E"
+    "%3Ccircle cx='88' cy='272' r='2.0' fill-opacity='0.70'/%3E"
+    "%3Ccircle cx='442' cy='294' r='2.2' fill-opacity='0.74'/%3E"
+    "%3Ccircle cx='188' cy='412' r='1.8' fill-opacity='0.68'/%3E"
+    "%3Ccircle cx='528' cy='424' r='2.1' fill-opacity='0.76'/%3E"
+    "%3Ccircle cx='384' cy='548' r='2.0' fill-opacity='0.72'/%3E"
+    "%3C/g%3E"
+    "%3C/svg%3E"
+)
+
 #: Tiling "stale" texture for the black page background: faint mottled
 #: patches, dust specks and hairline scratches.  Low opacity keeps text
 #: readable while giving the page an aged, concrete-like grain.
@@ -235,12 +341,70 @@ html {
     50% { transform: translate3d(-2vmax, 1.3vmax, 0) rotate(180deg) scale(1); }
     100% { transform: translate3d(2vmax, -1vmax, 0) rotate(0deg) scale(1.04); }
 }
+
+/* ── Atmospheric two-plane snowfall background ──────────────── */
+section.main::before,
+[data-testid="stMain"]::before,
+section.main::after,
+[data-testid="stMain"]::after {
+    content: "";
+    position: fixed;
+    left: -72px;
+    right: -72px;
+    bottom: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-repeat: repeat;
+    will-change: transform, translate;
+}
+section.main::before,
+[data-testid="stMain"]::before {
+    top: -480px;
+    background-image: url("__SNOW_FAR_SVG__");
+    background-size: 480px 480px;
+    opacity: 0.72;
+    animation:
+        acwm-snow-fall-far 24s linear infinite,
+        acwm-snow-sway-far 7.5s ease-in-out infinite alternate;
+}
+section.main::after,
+[data-testid="stMain"]::after {
+    top: -600px;
+    background-image: url("__SNOW_NEAR_SVG__");
+    background-size: 600px 600px;
+    opacity: 0.62;
+    filter: blur(0.45px);
+    animation:
+        acwm-snow-fall-near 13.5s linear infinite,
+        acwm-snow-sway-near 9s ease-in-out infinite alternate;
+}
+@keyframes acwm-snow-fall-far {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(0, 480px, 0); }
+}
+@keyframes acwm-snow-fall-near {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(0, 600px, 0); }
+}
+@keyframes acwm-snow-sway-far {
+    0% { translate: -24px 0; }
+    100% { translate: 24px 0; }
+}
+@keyframes acwm-snow-sway-near {
+    0% { translate: 34px 0; }
+    100% { translate: -34px 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
     }
     [data-testid="stAppViewContainer"]::before,
-    [data-testid="stAppViewContainer"]::after {
+    [data-testid="stAppViewContainer"]::after,
+    section.main::before,
+    [data-testid="stMain"]::before,
+    section.main::after,
+    [data-testid="stMain"]::after {
         animation: none;
     }
     .block-container [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
@@ -1772,7 +1936,7 @@ table.acwm-table td:first-child {
     overflow-wrap: anywhere;
 }
 
-/* ── Pill-shaped Ask composer (+  [input]  ↑) ───────────────── */
+/* ── Glassy segmented pill-shaped Ask composer (+ | [input] | ↑) ── */
 [data-testid="stElementContainer"]:has(.acwm-pill-mark),
 .element-container:has(.acwm-pill-mark) {
     display: none !important;
@@ -1785,41 +1949,103 @@ table.acwm-table td:first-child {
     display: flex;
     flex-direction: column;
     gap: 0 !important;
-    background: #2C3D52;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background:
+        linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.11) 0%,
+            rgba(255, 255, 255, 0.02) 42%,
+            rgba(0, 0, 0, 0.12) 100%
+        ),
+        linear-gradient(
+            135deg,
+            rgba(32, 46, 66, 0.56) 0%,
+            rgba(12, 18, 28, 0.46) 52%,
+            rgba(20, 38, 54, 0.56) 100%
+        );
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 999px;
-    padding: 0.35rem 0.55rem !important;
-    margin: 0.35rem 0 0.85rem;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    padding: 0.42rem 0.52rem !important;
+    margin: 0.4rem 0 0.9rem;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(34, 211, 238, 0.10),
+        0 16px 40px rgba(0, 0, 0, 0.52),
+        0 0 28px rgba(34, 211, 238, 0.08);
     overflow: visible;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark):focus-within,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark):focus-within {
-    border-color: rgba(34, 211, 238, 0.55);
+    border-color: rgba(34, 211, 238, 0.62);
     box-shadow:
-        0 0 0 3px rgba(34, 211, 238, 0.14),
-        0 8px 24px rgba(0, 0, 0, 0.38);
+        inset 0 1px 0 rgba(255, 255, 255, 0.30),
+        inset 0 -1px 0 rgba(34, 211, 238, 0.20),
+        0 0 0 3px rgba(34, 211, 238, 0.16),
+        0 18px 44px rgba(0, 0, 0, 0.58),
+        0 0 34px rgba(34, 211, 238, 0.18);
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stHorizontalBlock"],
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stHorizontalBlock"] {
     flex-wrap: nowrap !important;
     align-items: center !important;
-    gap: 0.35rem !important;
+    gap: 0.45rem !important;
     width: 100% !important;
 }
+/* Segment 1: left "+" upload & tools bay */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child,
-[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child,
-[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child,
-[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child {
-    flex: 0 0 42px !important;
-    width: 42px !important;
-    min-width: 42px !important;
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child {
+    flex: 0 0 50px !important;
+    width: 50px !important;
+    min-width: 50px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-right: 0.45rem !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
+/* Segment 2: center recessed glass input well */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:nth-child(2),
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:nth-child(2) {
     flex: 1 1 auto !important;
     min-width: 0 !important;
+    background: linear-gradient(
+        180deg,
+        rgba(4, 6, 10, 0.48) 0%,
+        rgba(12, 17, 26, 0.34) 100%
+    ) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 999px !important;
+    padding: 0 0.9rem !important;
+    box-shadow:
+        inset 0 2px 6px rgba(0, 0, 0, 0.44),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
+    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:nth-child(2):focus-within,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:nth-child(2):focus-within {
+    border-color: rgba(34, 211, 238, 0.40) !important;
+    background: linear-gradient(
+        180deg,
+        rgba(4, 8, 14, 0.56) 0%,
+        rgba(12, 20, 32, 0.42) 100%
+    ) !important;
+    box-shadow:
+        inset 0 2px 6px rgba(0, 0, 0, 0.50),
+        inset 0 0 12px rgba(34, 211, 238, 0.08) !important;
+}
+/* Segment 3: right "↑" send action bay */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child {
+    flex: 0 0 50px !important;
+    width: 50px !important;
+    min-width: 50px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-left: 0.45rem !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stVerticalBlock"],
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stVerticalBlock"] {
@@ -1839,22 +2065,23 @@ table.acwm-table td:first-child {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    color: var(--acwm-ink) !important;
-    font-size: 1rem !important;
+    color: #F1F5F9 !important;
+    caret-color: var(--acwm-accent) !important;
+    font-size: 0.98rem !important;
     line-height: 1.4 !important;
-    padding: 0.55rem 0.25rem !important;
+    padding: 0.52rem 0.15rem !important;
     min-height: 40px !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) input::placeholder,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) input::placeholder {
-    color: #9AA5B4 !important;
+    color: #94A3B8 !important;
     opacity: 1 !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="InputInstructions"],
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="InputInstructions"] {
     display: none !important;
 }
-/* Circular + and ↑ buttons only (won't affect buttons inside popover body) */
+/* Shared sizing for circular + and ↑ buttons only */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button,
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button,
@@ -1869,26 +2096,34 @@ table.acwm-table td:first-child {
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 999px !important;
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    color: var(--acwm-ink) !important;
-    box-shadow: none !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
+}
+/* Left "+" frosted glass chip */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    color: var(--acwm-ink) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        0 4px 12px rgba(0, 0, 0, 0.28) !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button p,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > button p,
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > div > button p,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button p,
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button p,
-[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button p,
-[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button p,
-[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button p {
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button p {
     margin: 0 !important;
-    font-size: 1.4rem !important;
-    font-weight: 300 !important;
+    font-size: 1.38rem !important;
+    font-weight: 400 !important;
     line-height: 1 !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button:hover,
@@ -1897,15 +2132,46 @@ table.acwm-table td:first-child {
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button:hover,
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:first-child [data-testid="stButton"] > button:hover,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:first-child [data-testid="stButton"] > button:hover {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border-color: rgba(255, 255, 255, 0.12) !important;
+    background: linear-gradient(160deg, rgba(34, 211, 238, 0.24), rgba(34, 211, 238, 0.08)) !important;
+    border-color: rgba(34, 211, 238, 0.48) !important;
     color: #FFFFFF !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.30),
+        0 0 16px rgba(34, 211, 238, 0.22) !important;
+    transform: scale(1.04);
+}
+/* Right "↑" luminous cyan glass jewel button */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button {
+    background: linear-gradient(145deg, rgba(34, 211, 238, 0.94), rgba(6, 182, 212, 0.78)) !important;
+    border: 1px solid rgba(186, 244, 255, 0.56) !important;
+    color: #041922 !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.58),
+        0 0 18px rgba(34, 211, 238, 0.34),
+        0 4px 14px rgba(0, 0, 0, 0.34) !important;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button p,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button p {
+    margin: 0 !important;
+    font-size: 1.24rem !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    color: #041922 !important;
 }
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button:hover,
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button:hover {
-    background: var(--acwm-accent-soft) !important;
-    border-color: rgba(34, 211, 238, 0.45) !important;
-    color: var(--acwm-accent) !important;
+    background: linear-gradient(145deg, rgba(103, 232, 249, 0.98), rgba(34, 211, 238, 0.90)) !important;
+    border-color: rgba(255, 255, 255, 0.76) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.72),
+        0 0 24px rgba(34, 211, 238, 0.52),
+        0 6px 16px rgba(0, 0, 0, 0.36) !important;
+    transform: translateY(-1px) scale(1.05);
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stColumn"]:last-child [data-testid="stButton"] > button:active,
+[data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="column"]:last-child [data-testid="stButton"] > button:active {
+    transform: scale(0.96);
 }
 /* Hide dropdown chevron appended next to "+" */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .acwm-pill-mark) [data-testid="stPopover"] > button svg,
@@ -1918,7 +2184,18 @@ table.acwm-table td:first-child {
 [data-testid="stVerticalBlock"]:has(> .element-container .acwm-pill-mark) [data-testid="stPopover"] > div > button [data-testid="stIconMaterial"] {
     display: none !important;
 }
-""").replace("__RING_SVG__", _RING_SVG).replace("__STALE_TEXTURE_SVG__", _STALE_TEXTURE_SVG).replace("__BUBBLES_A_SVG__", _BUBBLES_A_SVG).replace("__BUBBLES_B_SVG__", _BUBBLES_B_SVG)
+/* Matching frosted glass panel for the open "+" upload & tools popover */
+[data-testid="stPopoverBody"] {
+    background: rgba(12, 16, 24, 0.84) !important;
+    backdrop-filter: blur(22px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(165%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 16px !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 20px 44px rgba(0, 0, 0, 0.58) !important;
+}
+""").replace("__RING_SVG__", _RING_SVG).replace("__STALE_TEXTURE_SVG__", _STALE_TEXTURE_SVG).replace("__BUBBLES_A_SVG__", _BUBBLES_A_SVG).replace("__BUBBLES_B_SVG__", _BUBBLES_B_SVG).replace("__SNOW_FAR_SVG__", _SNOW_FAR_SVG).replace("__SNOW_NEAR_SVG__", _SNOW_NEAR_SVG)
 
 
 def inject_theme() -> None:
