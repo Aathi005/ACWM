@@ -73,8 +73,8 @@ _BUBBLES_B_SVG = (
     "%3C/svg%3E"
 )
 
-#: Seamless tiling snowfall sprites (far/mid crisp flakes + near soft bokeh
-#: flakes with a subtle cyan ice-crystal tint matching ACCENT).
+#: Seamless tiling snowfall sprites: crisp small flakes only (large glowing
+#: bokeh particles removed).
 _SNOW_FAR_SVG = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
     "width='480' height='480' viewBox='0 0 480 480'%3E"
@@ -141,31 +141,6 @@ _SNOW_FAR_SVG = (
 _SNOW_NEAR_SVG = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
     "width='600' height='600' viewBox='0 0 600 600'%3E"
-    "%3Cdefs%3E"
-    "%3CradialGradient id='acwm-flake-glow'%3E"
-    "%3Cstop offset='0' stop-color='%23FFFFFF' stop-opacity='0.88'/%3E"
-    "%3Cstop offset='0.42' stop-color='%23E0F2FE' stop-opacity='0.42'/%3E"
-    "%3Cstop offset='1' stop-color='%2322D3EE' stop-opacity='0'/%3E"
-    "%3C/radialGradient%3E"
-    "%3C/defs%3E"
-    "%3Cg fill='url(%23acwm-flake-glow)'%3E"
-    "%3Ccircle cx='68' cy='74' r='6.5'/%3E"
-    "%3Ccircle cx='214' cy='48' r='5.2'/%3E"
-    "%3Ccircle cx='392' cy='92' r='7.0'/%3E"
-    "%3Ccircle cx='534' cy='62' r='4.8'/%3E"
-    "%3Ccircle cx='126' cy='206' r='7.4'/%3E"
-    "%3Ccircle cx='308' cy='178' r='5.6'/%3E"
-    "%3Ccircle cx='472' cy='232' r='6.8'/%3E"
-    "%3Ccircle cx='54' cy='342' r='5.0'/%3E"
-    "%3Ccircle cx='238' cy='326' r='6.6'/%3E"
-    "%3Ccircle cx='418' cy='364' r='7.2'/%3E"
-    "%3Ccircle cx='556' cy='318' r='5.4'/%3E"
-    "%3Ccircle cx='152' cy='478' r='6.2'/%3E"
-    "%3Ccircle cx='336' cy='456' r='5.8'/%3E"
-    "%3Ccircle cx='504' cy='512' r='7.0'/%3E"
-    "%3Ccircle cx='84' cy='558' r='5.4'/%3E"
-    "%3Ccircle cx='268' cy='566' r='4.6'/%3E"
-    "%3C/g%3E"
     "%3Cg fill='%23F8FAFC'%3E"
     "%3Ccircle cx='148' cy='118' r='2.1' fill-opacity='0.78'/%3E"
     "%3Ccircle cx='348' cy='134' r='1.9' fill-opacity='0.72'/%3E"
@@ -179,24 +154,11 @@ _SNOW_NEAR_SVG = (
     "%3C/svg%3E"
 )
 
-#: Tiling "stale" texture for the black page background: faint mottled
-#: patches, dust specks and hairline scratches.  Low opacity keeps text
-#: readable while giving the page an aged, concrete-like grain.
+#: Tiling "stale" texture for the black page background: dust specks and
+#: hairline scratches (large mottled radial-glow patches removed).
 _STALE_TEXTURE_SVG = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
     "width='420' height='420' viewBox='0 0 420 420'%3E"
-    "%3Cdefs%3E"
-    "%3CradialGradient id='acwm-stale-glow'%3E"
-    "%3Cstop offset='0' stop-color='%23D0D3D8' stop-opacity='0.11'/%3E"
-    "%3Cstop offset='0.55' stop-color='%239D9FA6' stop-opacity='0.05'/%3E"
-    "%3Cstop offset='1' stop-color='%239D9FA6' stop-opacity='0'/%3E"
-    "%3C/radialGradient%3E"
-    "%3C/defs%3E"
-    "%3Ccircle cx='112' cy='112' r='100' fill='url(%23acwm-stale-glow)'/%3E"
-    "%3Ccircle cx='304' cy='144' r='108' fill='url(%23acwm-stale-glow)'/%3E"
-    "%3Ccircle cx='164' cy='310' r='98' fill='url(%23acwm-stale-glow)'/%3E"
-    "%3Ccircle cx='328' cy='330' r='86' fill='url(%23acwm-stale-glow)'/%3E"
-    "%3Ccircle cx='78' cy='232' r='74' fill='url(%23acwm-stale-glow)'/%3E"
     "%3Cg fill='%23E2E6ED'%3E"
     "%3Ccircle cx='18' cy='26' r='0.9' fill-opacity='0.20'/%3E"
     "%3Ccircle cx='77' cy='91' r='0.8' fill-opacity='0.16'/%3E"
@@ -342,7 +304,7 @@ html {
     100% { transform: translate3d(2vmax, -1vmax, 0) rotate(0deg) scale(1.04); }
 }
 
-/* ── Atmospheric two-plane snowfall background ──────────────── */
+/* ── Calm two-plane snowfall background ─────────────────────── */
 section.main::before,
 [data-testid="stMain"]::before,
 section.main::after,
@@ -364,19 +326,18 @@ section.main::before,
     background-size: 480px 480px;
     opacity: 0.72;
     animation:
-        acwm-snow-fall-far 24s linear infinite,
-        acwm-snow-sway-far 7.5s ease-in-out infinite alternate;
+        acwm-snow-fall-far 42s linear infinite,
+        acwm-snow-sway-far 12s ease-in-out infinite alternate;
 }
 section.main::after,
 [data-testid="stMain"]::after {
     top: -600px;
     background-image: url("__SNOW_NEAR_SVG__");
     background-size: 600px 600px;
-    opacity: 0.62;
-    filter: blur(0.45px);
+    opacity: 0.68;
     animation:
-        acwm-snow-fall-near 13.5s linear infinite,
-        acwm-snow-sway-near 9s ease-in-out infinite alternate;
+        acwm-snow-fall-near 28s linear infinite,
+        acwm-snow-sway-near 15s ease-in-out infinite alternate;
 }
 @keyframes acwm-snow-fall-far {
     0% { transform: translate3d(0, 0, 0); }
@@ -387,12 +348,12 @@ section.main::after,
     100% { transform: translate3d(0, 600px, 0); }
 }
 @keyframes acwm-snow-sway-far {
-    0% { translate: -24px 0; }
-    100% { translate: 24px 0; }
+    0% { translate: -10px 0; }
+    100% { translate: 10px 0; }
 }
 @keyframes acwm-snow-sway-near {
-    0% { translate: 34px 0; }
-    100% { translate: -34px 0; }
+    0% { translate: 14px 0; }
+    100% { translate: -14px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
