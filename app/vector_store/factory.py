@@ -17,7 +17,7 @@ from app.vector_store.faiss_store import FAISSVectorStore
 
 __all__ = ["create_vector_store", "SUPPORTED_VECTOR_STORE_TYPES"]
 
-SUPPORTED_VECTOR_STORE_TYPES = ["faiss"]
+SUPPORTED_VECTOR_STORE_TYPES = ["faiss","pgvector"]
 
 StorePath = Optional[Union[str, Path]]
 
@@ -47,7 +47,17 @@ def create_vector_store(
     if vtype == "faiss":
         path = settings.resolved_vector_store_path if store_path is None else store_path
         return FAISSVectorStore(dimension=dim, store_path=path)
+    if vtype == "pgvector":
+        if not settings.database_url:
+            raise ValueError("DATABASE_URL must be set when VECTOR_STORE_TYPE=pgvector")
+        from app.vector_store.pgvector_store import PgVectorStore
 
+        return PgVectorStore(
+            dsn=settings.database_url,
+            tenant_id=settings.default_tenant_id,
+            dimension=dim,
+        )
+	
     raise ValueError(
         f"Unsupported vector store type '{vtype}'. "
         f"Supported types: {', '.join(SUPPORTED_VECTOR_STORE_TYPES)}"

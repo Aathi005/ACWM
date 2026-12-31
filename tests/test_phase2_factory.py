@@ -17,7 +17,7 @@ from app.vector_store.faiss_store import FAISSVectorStore
 
 
 def test_supported_types_only_faiss() -> None:
-    assert SUPPORTED_VECTOR_STORE_TYPES == ["faiss"]
+    assert SUPPORTED_VECTOR_STORE_TYPES == ["faiss", "pgvector"]
 
 
 def test_factory_faiss_returns_faiss_vector_store(tmp_path: Any) -> None:

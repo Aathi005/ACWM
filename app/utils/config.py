@@ -5,10 +5,10 @@ Reads from .env files and environment variables. Provides a cached singleton
 via get_settings() for use throughout the application.
 
 Paper specs encoded:
-  - B(q) = B_min + f(q)  with budget_min / budget_max bounds
-  - S(p,q) = α·Sim_sem + β·Lex + γ·Info  where α+β+γ = 1
-  - M(p) = S(p,q) - λ·max Sim(p,p')  (MMR diversity)
-  - Chunk size 512, overlap 64, candidate pool 20
+- B(q) = B_min + f(q)  with budget_min / budget_max bounds
+- S(p,q) = α·Sim_sem + β·Lex + γ·Info  where α+β+γ = 1
+- M(p) = S(p,q) - λ·max Sim(p,p')  (MMR diversity)
+- Chunk size 512, overlap 64, candidate pool 20
 """
 
 from __future__ import annotations
@@ -74,18 +74,36 @@ class ACWMSettings(BaseSettings):
     # ── Embedding Configuration ───────────────────────────────────────────
     embedding_model: str = Field(
         default="all-MiniLM-L6-v2",
-        description="Sentence‐transformer embedding model",
+        description="Sentence-transformer embedding model",
     )
     embedding_dimension: int = Field(
         default=384, ge=1, description="Dimensionality of the embedding vectors"
     )
 
     # ── Vector Store ──────────────────────────────────────────────────────
-    vector_store_type: Literal["faiss", "chroma"] = Field(
+    vector_store_type: Literal["faiss", "chroma", "pgvector"] = Field(
         default="faiss", description="Vector store backend"
     )
     vector_store_path: str = Field(
         default="data/vector_store", description="Path to persisted vector index"
+    )
+
+    # ── Database & Object Storage (Phase 2) ───────────────────────────────
+    database_url: str = Field(default="", description="PostgreSQL connection URL")
+    default_tenant_id: str = Field(
+        default="00000000-0000-0000-0000-000000000001",
+        description="Default tenant UUID for RLS",
+    )
+    storage_backend: Literal["local", "s3"] = Field(
+        default="local", description="Raw document storage backend"
+    )
+    s3_endpoint_url: str = Field(default="", description="S3-compatible endpoint URL")
+    s3_bucket: str = Field(default="acwm-documents", description="Object storage bucket")
+    s3_region: str = Field(default="us-east-1", description="Object storage region")
+    s3_access_key_id: str = Field(default="", description="Object storage access key")
+    s3_secret_access_key: str = Field(default="", description="Object storage secret key")
+    s3_force_path_style: bool = Field(
+        default=True, description="Path-style URLs (required for Neon/SeaweedFS)"
     )
 
     # ── Chunking ──────────────────────────────────────────────────────────
@@ -96,7 +114,7 @@ class ACWMSettings(BaseSettings):
         default=64, ge=0, description="Overlapping tokens between chunks (paper spec: 64)"
     )
 
-    # ── ACWM Parameters ──────────────────────────────────────────────────
+    # ── ACWM Parameters ───────────────────────────────────────────────────
     candidate_pool_size: int = Field(
         default=20,
         ge=1,
@@ -106,13 +124,13 @@ class ACWMSettings(BaseSettings):
         default=256,
         ge=1,
         alias="BUDGET_MIN_TOKENS",
-        description="B_min – minimum adaptive context budget in tokens",
+        description="B_min - minimum adaptive context budget in tokens",
     )
     budget_max_tokens: int = Field(
         default=2048,
         ge=1,
         alias="BUDGET_MAX_TOKENS",
-        description="B_max – maximum adaptive context budget in tokens",
+        description="B_max - maximum adaptive context budget in tokens",
     )
     alpha: float = Field(
         default=0.5,
@@ -136,7 +154,7 @@ class ACWMSettings(BaseSettings):
         default=0.5,
         ge=0.0,
         le=1.0,
-        description="λ for MMR diversity trade‐off",
+        description="λ for MMR diversity trade-off",
     )
 
     # ── Paths ─────────────────────────────────────────────────────────────
@@ -147,7 +165,7 @@ class ACWMSettings(BaseSettings):
         default="data/qasper", description="QASPER dataset location"
     )
     processed_path: str = Field(
-        default="data/processed", description="Pre‐processed / cached artefacts"
+        default="data/processed", description="Pre-processed / cached artefacts"
     )
     experiments_path: str = Field(
         default="experiments", description="Experiment output directory"
@@ -174,7 +192,7 @@ class ACWMSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_weights_and_budgets(self) -> "ACWMSettings":
-        """Run after all fields are set so we can cross‑validate."""
+        """Run after all fields are set so we can cross-validate."""
         self.validate_weights()
         if self.budget_min_tokens > self.budget_max_tokens:
             raise ValueError(
@@ -189,7 +207,7 @@ class ACWMSettings(BaseSettings):
         return self
 
     def validate_weights(self) -> None:
-        """Assert α + β + γ = 1 (within floating‑point tolerance)."""
+        """Assert α + β + γ = 1 (within floating-point tolerance)."""
         total = self.alpha + self.beta + self.gamma
         if abs(total - 1.0) > 1e-6:
             raise ValueError(
@@ -231,9 +249,9 @@ class ACWMSettings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_settings() -> ACWMSettings:
-    """Return a process‑wide singleton of :class:`ACWMSettings`.
+    """Return a process-wide singleton of :class:`ACWMSettings`.
 
-    The first call constructs the object (reading .env / env‑vars);
+    The first call constructs the object (reading .env / env-vars);
     subsequent calls return the cached instance.
     """
     return ACWMSettings()

@@ -99,14 +99,16 @@ class VectorRetriever:
         if store is not None:
             self._store = store
         else:
-            self._store = FAISSVectorStore(
+            from app.vector_store.factory import create_vector_store
+
+            self._store = create_vector_store(
                 dimension=resolved_dimension,
                 store_path=_resolve_store_dir(index_path, store_path),
             )
         logger.debug(
             "VectorRetriever over FAISSVectorStore(dimension=%d, path=%s)",
             self._store.dimension,
-            self._store.store_path,
+            getattr(self._store, "store_path", "pgvector"),
         )
 
     # ------------------------------------------------------------------

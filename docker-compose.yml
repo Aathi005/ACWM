@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    container_name: acwm-postgres
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-acwm}
+      POSTGRES_USER: ${POSTGRES_USER:-acwm_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - acwm_pg_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    command: ["postgres", "-c", "maintenance_work_mem=128MB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-acwm_admin} -d ${POSTGRES_DB:-acwm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    container_name: acwm-s3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - acwm_s3_data:/data
+    command: "server -s3 -dir=/data -s3.port=8333 -ip.bind=0.0.0.0"
+
+volumes:
+  acwm_pg_data:
+  acwm_s3_data:

@@ -5,6 +5,7 @@ Main application entry point for the API server.
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 import os
 import shutil
 import sys
@@ -81,13 +82,39 @@ def _get_config():
 
 def _get_doc_manager():
     if "doc_manager" not in _state:
-        from app.ingestion.document_loader import DocumentManager
         cfg = _get_config()
-        _state["doc_manager"] = DocumentManager(
-            data_dir=str(cfg.resolved_processed_path.parent),
-            chunk_size=cfg.chunk_size,
-            chunk_overlap=cfg.chunk_overlap,
-        )
+        if str(getattr(cfg, "vector_store_type", "faiss")).lower() == "pgvector":
+            from app.ingestion.pg_document_manager import PgDocumentManager
+            from app.vector_store.pgvector_store import PgVectorStore
+
+            if "pg_store" not in _state:
+                _state["pg_store"] = PgVectorStore(
+                    dsn=cfg.database_url,
+                    tenant_id=cfg.default_tenant_id,
+                    dimension=cfg.embedding_dimension,
+                )
+            s3_store = None
+            if str(getattr(cfg, "storage_backend", "local")).lower() == "s3":
+                if "s3_store" not in _state:
+                    from app.storage.s3_store import create_s3_store_from_settings
+
+                    _state["s3_store"] = create_s3_store_from_settings(cfg)
+                s3_store = _state["s3_store"]
+            _state["doc_manager"] = PgDocumentManager(
+                pg_store=_state["pg_store"],
+                s3_store=s3_store,
+                tenant_id=cfg.default_tenant_id,
+                chunk_size=cfg.chunk_size,
+                chunk_overlap=cfg.chunk_overlap,
+            )
+        else:
+            from app.ingestion.document_loader import DocumentManager
+
+            _state["doc_manager"] = DocumentManager(
+                data_dir=str(cfg.resolved_processed_path.parent),
+                chunk_size=cfg.chunk_size,
+                chunk_overlap=cfg.chunk_overlap,
+            )
     return _state["doc_manager"]
 
 
@@ -237,6 +264,8 @@ def _vector_store_details(cfg: Any) -> Tuple[str, str]:
     store_type = str(getattr(cfg, "vector_store_type", "") or "").strip().lower()
     if store_type == "faiss":
         return "IndexFlatIP", "cosine"
+    if store_type == "pgvector":
+        return "HNSW", "cosine"
     return "", ""
 
 
@@ -487,11 +516,27 @@ async def upload_documents(files: List[UploadFile] = File(...)):
                 ))
                 continue
 
-            dest = _resolve_destination(docs_dir, safe_name, content)
-            shutil.copy2(tmp_path, str(dest))
-
             ingest_timings: Dict[str, float] = {}
-            doc_info = dm.load_document(str(dest), timings=ingest_timings)
+            if (
+                str(getattr(cfg, "vector_store_type", "faiss")).lower() == "pgvector"
+                and str(getattr(cfg, "storage_backend", "local")).lower() == "s3"
+            ):
+                mime_type = (
+                    upload_file.content_type
+                    or mimetypes.guess_type(safe_name)[0]
+                    or "application/octet-stream"
+                )
+                doc_info = dm.load_document(
+                    tmp_path,
+                    timings=ingest_timings,
+                    filename=safe_name,
+                    content=content,
+                    mime_type=mime_type,
+                )
+            else:
+                dest = _resolve_destination(docs_dir, safe_name, content)
+                shutil.copy2(tmp_path, str(dest))
+                doc_info = dm.load_document(str(dest), timings=ingest_timings)
             any_success = True
 
             doc_chunks: List[Any] = []
@@ -622,7 +667,16 @@ async def list_documents():
         )
         di.total_tokens = int(doc_tokens)
         di.avg_chunk_tokens = float(avg_chunk_tokens)
-        di.size_bytes = _document_size_bytes(docs_dir, di.filename)
+        persisted_size = (
+            d.get("size_bytes")
+            if isinstance(d, dict)
+            else getattr(d, "size_bytes", None)
+        )
+        di.size_bytes = (
+            persisted_size
+            if persisted_size is not None
+            else _document_size_bytes(docs_dir, di.filename)
+        )
         di.file_type = _file_type_label(di.filename)
         doc_list.append(di)
         total_chunks += di.num_chunks
@@ -724,7 +778,7 @@ async def remove_document(doc_id: str):
         logger.exception("Failed to remove document '%s'.", doc_id)
         raise HTTPException(status_code=500, detail="Could not remove the document.")
 
-    if info is not None:
+    if str(getattr(cfg, "storage_backend", "local")).lower() != "s3" and info is not None:
         filename = (
             info.get("filename")
             if isinstance(info, dict)
