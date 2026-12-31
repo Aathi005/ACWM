@@ -575,9 +575,26 @@ def render(client: ACWMClient) -> None:
     assembled_ids = _as_list(payload.get("assembled_passage_ids"))
     assembled_passages = _as_list(payload.get("assembled_passages"))
     compression_triggered = bool(compression.get("was_compressed"))
-    budget_halt = bool(metadata.get("budget_halt")) if isinstance(
-        metadata.get("budget_halt"), bool
-    ) else False
+    # ACWM metadata reports selection overflow as ``over_budget`` (whether the
+    # selected context reached/exceeded B(q)); older payloads may also carry a
+    # dedicated ``budget_halt`` flag.  Never infer it for methods without MMR or
+    # an adaptive budget.
+    raw_halt = metadata.get("budget_halt")
+    budget_halt = False
+    if isinstance(raw_halt, bool):
+        budget_halt = raw_halt
+    elif flags.get("uses_adaptive_budget") and flags.get("uses_mmr"):
+        if metadata.get("over_budget") is True:
+            budget_halt = True
+        else:
+            selection_tokens = _number(metadata.get("selection_tokens"))
+            budget_tokens = _number(budget.get("budget_tokens"))
+            if (
+                selection_tokens is not None
+                and budget_tokens is not None
+                and budget_tokens > 0
+            ):
+                budget_halt = selection_tokens >= budget_tokens
 
     st.markdown(
         _trace_card_html(
@@ -640,6 +657,12 @@ def render(client: ACWMClient) -> None:
         compression_triggered=compression_triggered,
         budget_halt=budget_halt,
     )
+    if flags.get("uses_mmr"):
+        st.caption(
+            "ACWM keeps the boundary passage when MMR reaches B(q); overflow is "
+            'handed to Stage 7 compression. "Pruned by MMR" passages were not '
+            "selected before the MMR budget stop."
+        )
     st.divider()
 
     st.subheader("Selected passages (selection / rank order)")

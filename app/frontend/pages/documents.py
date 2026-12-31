@@ -148,7 +148,9 @@ def _collect_stage_timings(result_data: Any) -> Tuple[Dict[str, Optional[float]]
         if chunk_ms is not None:
             chunk_total += chunk_ms
             has_chunk = True
-        if not rebuild_captured and bool(timings.get("index_rebuilt")):
+        if not rebuild_captured and (
+            bool(entry.get("index_rebuilt")) or bool(timings.get("index_rebuilt"))
+        ):
             rebuild_captured = True
             for key in ("embed_ms", "faiss_upsert_ms", "index_build_ms"):
                 value = _finite_number(timings.get(key))
